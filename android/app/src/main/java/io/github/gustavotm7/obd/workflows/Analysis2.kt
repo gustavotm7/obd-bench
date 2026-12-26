@@ -186,8 +186,9 @@ class WheelDrive(
     val rlRr: Double? = null,
     /** Why the recording ended by itself. */
     val endedBy: String? = null,
-    /** What the signal's rhythm says ([io.github.gustavotm7.obd.wheels.DriveReport.rhythm]). */
-    val rhythm: String? = null,
+    /** What is wrong with a tone ring ([io.github.gustavotm7.obd.wheels.DriveReport.ringFault]), and that the rear left one is healthy. */
+    val ringFault: String? = null,
+    val ringHealthy: Boolean = false,
     /** The codes were cleared before the drive. */
     val cleared: Boolean = false,
     /** The ABS codes after the drive with their status; null when they could not be read. */
@@ -203,7 +204,7 @@ object WheelDriveAnalysis {
     private const val NEEDED_KM = 20.0
 
     /** Where to look, most likely first. */
-    val WHERE get() = "With a new sensor and the right gap, suspect the tone ring: look at every tooth through the sensor hole while the hub turns one full turn, " +
+    private val WHERE get() = "With a new sensor and the right gap, suspect the tone ring: look at every tooth through the sensor hole while the hub turns one full turn, " +
         "for a crack, packed rust or an uneven gap. Then bearing play, connector and wiring, and the ABS module last. $RING"
     private const val RING = "The ring is part of the rear axle on this car (47 teeth; rear left with manual gearbox: Hyundai 49600-2M400)."
 
@@ -238,7 +239,9 @@ object WheelDriveAnalysis {
                 Finding(Severity.WARN, "No fault, but not proven fixed", open.joinToString("; ").replaceFirstChar { it.uppercase() } + ".")
             }
         }
-        d.rhythm?.let { out += Finding(Severity.WARN, "The rear left signal repeats with every turn of the wheel", it) }
+        // Shows in any drive, with or without a fault.
+        if (d.ringFault != null) out += Finding(Severity.BAD, "A tone ring is not whole", "${d.ringFault} $RING")
+        else if (d.ringHealthy) out += Finding(Severity.OK, "The rear left tone ring is healthy", "Its signal is even over the whole turn of the wheel.")
         if (d.endedBy != null) out += Finding(Severity.WARN, "The recording ended by itself", "${d.endedBy}. What came after it was not recorded.")
         if (d.missedS >= 30) out += Finding(Severity.WARN, "${lasted(d.missedS)} in between not recorded", "The adapter or the connection failed for that long.")
         d.codes?.filter { it.first != back || d.faults.isNotEmpty() }?.forEach { (code, status) -> out += Finding(Severity.WARN, "ABS code $code", status) }

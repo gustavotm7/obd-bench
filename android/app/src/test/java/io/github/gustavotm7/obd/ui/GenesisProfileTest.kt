@@ -73,7 +73,8 @@ class GenesisProfileTest : ScreenRig() {
         rule.waitForIdle()
         tap("Share comparison")
         shot("w-compared")
-        shows("Still there: 6 RL fault(s) in the later drive, 0 in the earlier one.")
+        shows("6 RL fault(s) in the later drive, 0 in the earlier one.")
+        shows("The rear left tone ring is still bad")
         shows("already latched")
 
         val vin = DemoCar.GENESIS.vin

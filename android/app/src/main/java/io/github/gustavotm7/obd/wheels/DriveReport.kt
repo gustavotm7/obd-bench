@@ -6,6 +6,7 @@ import io.github.gustavotm7.obd.util.unitShown
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlin.math.abs
 import kotlin.math.max
 
 /** One fault onset as it appears in the report. */
@@ -18,13 +19,17 @@ data class FaultSummary(
 data class Since(
     val clear: Boolean,
     val seconds: Double,
-    /** Turns of this wheel, and how many of them are only estimated, from the speed after a time without frames. */
+    /** Turns of this wheel. [estimated] of them were not counted: short times without frames, by the speed after them. */
     val turns: Double,
     val estimated: Double,
     val km: Double,
+    /** Longer times without frames. How far the car went in them is not known, and not in the numbers. */
+    val unseenS: Double = 0.0,
 ) {
-    fun text(): String = "after ${if (seconds < 100) "%.0f s".format(Locale.US, seconds) else "%.0f min".format(Locale.US, seconds / 60)}, ${shown(km, "km", 2)}, " +
-        "%.0f wheel turns".format(Locale.US, turns) + (if (estimated >= 1) " (%.0f estimated)".format(Locale.US, estimated) else "") + if (clear) " since the clear" else " of recording"
+    fun text(): String = "after ${if (seconds < 100) "%.0f s".format(Locale.US, seconds) else "%.0f min".format(Locale.US, seconds / 60)}, " +
+        (if (unseenS > 0) "at least " else "") + "${shown(km, "km", 2)}, %.0f wheel turns".format(Locale.US, turns) +
+        (if (estimated >= 1) " (%.0f estimated)".format(Locale.US, estimated) else "") + (if (clear) " since the clear" else " of recording") +
+        if (unseenS > 0) " (%.0f s of it not recorded)".format(Locale.US, unseenS) else ""
 }
 
 /** Summary of one wheel-monitor run. Ratios are null when there was not enough data. */
@@ -59,7 +64,8 @@ data class DriveReport(
     val endedBy: String? = null,
     /** Wheels already marked invalid when the recording began: an old fault, not one of [faults]. */
     val latchedAtStart: List<Int> = emptyList(),
-    val oncePerTurn: OncePerTurn.Result? = null,
+    /** One wheel turn of each wheel (FL, FR, RL, RR); null while nothing could be measured. */
+    val rings: List<RingProfile>? = null,
 ) {
     /** The time that was really recorded. */
     val recordedS: Double get() = durationS - missedS
@@ -104,24 +110,25 @@ data class DriveReport(
             "FL/FR on straights" to r(flFrStraight),
             "RL/RR in left turns" to r(rlRrLeft),
             "RL/RR in right turns" to r(rlRrRight),
-            "Once per turn (experimental)" to onceText(),
+            "One wheel turn, step" to ringText { "%.2f".format(Locale.US, abs(it.step)) } + " pulses",
+            "Once per turn" to ringText { "%.2f".format(Locale.US, it.once) } + " pulses",
             "Low-speed segments" to "$lowSpeedSegments (%.0f s below ${shown(10.0, "km/h")} while moving)".format(Locale.US, lowSpeedS),
             "Circumference" to "%.3f m".format(Locale.US, circumferenceM),
         )
         return out
     }
 
-    private fun onceText(): String {
-        val o = oncePerTurn ?: return "—"
-        return "RL %.2f, RR %.2f pulses; other rhythms up to %.2f (%.0f turns%s)".format(Locale.US, o.rl, o.rr, o.others, o.turns, if (o.enough) "" else ", too few")
-    }
+    private fun ringText(of: (RingProfile) -> String) = rings?.joinToString("  ") { "${WHEELS[it.wheel]} ${of(it)}" } ?: "—"
+
+    /** The ring of [wheel], as far as it was measured. */
+    fun ring(wheel: Int): RingProfile? = rings?.get(wheel)
 
     /**
      * What the faults have in common, once there are three after a code clear: as many wheel turns each time,
      * while the time differs, points to a part that turns with the wheel.
      */
     fun sameTurns(): String? {
-        val s = faults.filter { it.wheel == RL }.mapNotNull { it.since }.filter { it.clear }
+        val s = faults.filter { it.wheel == RL }.mapNotNull { it.since }.filter { it.clear && it.unseenS == 0.0 }
         if (s.size < 3) return null
         fun spread(v: List<Double>) = v.average().let { m -> kotlin.math.sqrt(v.sumOf { (it - m) * (it - m) } / v.size) / m }
         val turns = s.map { it.turns }
@@ -131,11 +138,23 @@ data class DriveReport(
             "That points to a part that turns with the wheel (tone ring, hub, axle), not to the wiring."
     }
 
-    /** What the rhythm of the rear left wheel says; null when there is none. */
-    fun rhythm(): String? = oncePerTurn?.takeIf { it.clear }?.let { o ->
-        "RL's signal changes once with every turn of the wheel: %.2f pulses, RR %.2f. ".format(Locale.US, o.rl, o.rr) +
-            (if (o.atOneSpot) "It drops back at one spot, by about %.1f pulses, like a ring with one gap too wide: a crack. ".format(Locale.US, o.jump) else "It rises and falls smoothly, like a ring off centre. ") +
-            "Experimental: a hint, not a proof."
+    /** What is wrong with a tone ring; null when nothing is, or it is not known yet. */
+    fun ringFault(): String? = rings?.filter { it.bad }?.joinToString(" ") { p ->
+        val w = WHEELS[p.wheel]
+        val rest = rings.filter { it.wheel != p.wheel }.maxOf { abs(it.step) }
+        if (p.shape == RingProfile.Shape.STEP) {
+            "$w: one sharp step of %.1f pulses in every turn of the wheel (the others up to %.1f). One gap in the tone ring is too wide, as in a cracked ring.".format(Locale.US, abs(p.step), rest)
+        } else {
+            "$w: a smooth wave of %.1f pulses in every turn of the wheel. Its tone ring or hub is off centre.".format(Locale.US, p.once * 2)
+        }
+    }?.ifEmpty { null }
+
+    /** In a few words, for a list. */
+    fun ringState(wheel: Int): String = when (ring(wheel)?.shape) {
+        RingProfile.Shape.STEP -> "step of %.2f pulses".format(Locale.US, abs(ring(wheel)!!.step))
+        RingProfile.Shape.WAVE -> "wave of %.2f pulses".format(Locale.US, ring(wheel)!!.once * 2)
+        RingProfile.Shape.FLAT -> "healthy (%.2f)".format(Locale.US, abs(ring(wheel)!!.step))
+        RingProfile.Shape.UNKNOWN, null -> "too short to tell"
     }
 
     private fun time(s: Double) = "%d min %02d s".format(Locale.US, s.toLong() / 60, s.toLong() % 60)
@@ -201,12 +220,13 @@ class DriveReportBuilder(
         /** Time without frames whose pulses are not known (yet). */
         var openMs = 0L
         var estimatedTurns = 0.0
+        var unseenMs = 0L
     }
 
     private val ways = arrayOfNulls<Way>(4)
     private var seenClear = Long.MIN_VALUE
     private val atStart = mutableListOf<Int>()
-    private val once = OncePerTurn(pulsesPerRev)
+    private val rings = RingCheck(pulsesPerRev)
     private var frames = 0L
     private var firstT = -1L
     private var lastT = -1L
@@ -256,7 +276,7 @@ class DriveReportBuilder(
         lastT = s.tMs
         s.bridge?.let { b -> if (b.ms > PAUSE_MS) missedMs -= b.ms }
         ways(s, det)
-        once.onStep(s)
+        rings.onStep(s)
 
         for (e in events) when (e.type) {
             EventType.LATCHED_AT_START -> { atStart += e.wheel; latchedMs[e.wheel] += s.tMs - e.tMs }
@@ -340,7 +360,8 @@ class DriveReportBuilder(
             if ((s.reset || !s.counted[w]) && way.fromMs < s.tMs - s.gapMs) way.openMs += s.gapMs
             s.bridge?.takeIf { it.pulses[w] > 0 && it.ms <= way.openMs }?.let { way.pulses += it.pulses[w].toLong(); way.openMs -= it.ms }
             if (way.openMs > 0 && s.speeds != null && s.speeds[w] > 0) {
-                way.estimatedTurns += s.speeds[w] / 3.6 * way.openMs / 1000 / calc.circumferenceM
+                // The speed after a few seconds says how far it was. After minutes it says nothing.
+                if (way.openMs <= GUESS_MS) way.estimatedTurns += s.speeds[w] / 3.6 * way.openMs / 1000 / calc.circumferenceM else way.unseenMs += way.openMs
                 way.openMs = 0
             }
         }
@@ -348,7 +369,7 @@ class DriveReportBuilder(
 
     private fun since(e: WheelEvent): Since? = ways[e.wheel]?.let { w ->
         val turns = calc.turns(w.pulses, e.wheel) + w.estimatedTurns
-        Since(w.clear, (e.tMs - w.fromMs).coerceAtLeast(0) / 1000.0, turns, w.estimatedTurns, turns * calc.circumferenceM / 1000)
+        Since(w.clear, (e.tMs - w.fromMs).coerceAtLeast(0) / 1000.0, turns, w.estimatedTurns, turns * calc.circumferenceM / 1000, w.unseenMs / 1000.0)
     }
 
     fun build(): DriveReport {
@@ -358,7 +379,7 @@ class DriveReportBuilder(
             startWallMs = startWallMs,
             durationS = dur,
             frames = frames,
-            framesPerS = if (dur > 0) frames / dur else 0.0,
+            framesPerS = (dur - missedMs / 1000.0).let { if (it > 0) frames / it else 0.0 }, // the breaks left out
             windows = windows,
             gaps = gaps,
             longestGapMs = longestGap,
@@ -380,13 +401,15 @@ class DriveReportBuilder(
             missedS = missedMs / 1000.0,
             fastKm = fastM / 1000,
             latchedAtStart = atStart.toList(),
-            oncePerTurn = once.result(),
+            rings = rings.result(),
         )
     }
 
     private companion object {
         /** Longer without a frame is time that was not recorded, unless its pulses are known afterwards. */
         const val PAUSE_MS = 600L
+
+        const val GUESS_MS = 10_000L
 
         /** A code clear this long before the first frame still belongs to the recording. */
         const val RECENT_MS = 60_000L

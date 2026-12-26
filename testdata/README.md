@@ -36,27 +36,28 @@ Speeds with 2.00 m, the average of the other three wheels over the 0.5 s before 
 |---|---|---|---|---|
 | Highway, Dec 18 | 101, 116, 103 km/h | pauses in between | 1.000 | 117 km/h |
 | City, Dec 18 | none | | 1.000 | 84 km/h |
-| Dec 22, 12:35 | 97, 107 km/h | more than 1,061 (346 s, with a pause); 589 (40 s) | 0.9995 | 114 km/h |
+| Dec 22, 12:35 | 97, 107 km/h | at least 1,061 (346 s, 28 of them not recorded); 589 (40 s) | 0.9995 | 114 km/h |
 | Dec 22, 23:26 | 116, 116, 116, 116, 66, 68 km/h | 304 (19.5 s), 273 + 5.5 s unseen (23.2 s), 318 (21.0 s), 372 (23.6 s), 315 (33.0 s), 314 (33.7 s) | 1.000 | 124 km/h |
 
-The app adds what the wheel turned before it could be counted (it takes 0.1 to 0.8 s until RL counts again after the clear, and in the second case the recording began later), and says how much of the number that is: 310, 361, 337, 378, 317, 315.
+A short time without frames (up to 10 s) is filled in by the speed after it, a long one is left out ("at least"). So the app adds what the wheel turned before it could be counted (it takes 0.1 to 0.8 s until RL counts again after the clear, and in the second case the recording began later), and says how much of the number that is: 310, 361, 337, 378, 317, 315.
 
 In that drive the turns are alike (within 20 %) while the time differs by 70 %: that points to a part that turns with the wheel. Between the drives they are not alike (300 to more than 1,000), so it is no fixed number.
 
-## Once per turn (experimental)
+## One wheel turn: is the tone ring whole?
 
-RL's pulses minus what the front wheels let expect, without the slow trend, repeat with each turn of the wheel:
+A wheel's pulses, minus those that the wheels of the other axle let expect, without the slow trend, laid over one turn of the wheel tooth by tooth (47 at the rear, 46 at the front). "Step" is from the mean of two teeth to the mean of the next two; "once" is the strength of the rhythm of exactly once per turn, in pulses.
 
-| Drive | RL | RR | Other rhythms of RL (0.6 to 1.4 per turn) |
-|---|---|---|---|
-| Highway, Dec 18 | 0.35 pulses | 0.02 | up to 0.04 |
-| City, Dec 18 | 0.33 | 0.04 | 0.05 |
-| Dec 22, 12:35 | 0.35 | 0.04 | 0.03 |
-| Dec 22, 23:26 | 0.35 | 0.03 | 0.04 |
+| Drive | RL step | RL once | Its background (0.6 to 1.4 per turn) | FL, FR, RR: step, once |
+|---|---|---|---|---|
+| Highway, Dec 18 | 0.84 | 0.35 | 0.04 | up to 0.15, 0.03 |
+| City, Dec 18 | 0.69 | 0.33 | 0.05 | up to 0.22, 0.06 |
+| Dec 22, 12:35 | 0.94 | 0.35 | 0.03 | up to 0.09, 0.04 |
+| Dec 22, 23:26 | 0.97 | 0.35 | 0.04 | up to 0.09, 0.03 |
 
-It is there in every stretch from 45 to 124 km/h, also in the city drive without a fault. Laid over one turn it is a sawtooth: at one spot RL drops back by about 1.1 pulses (half a tooth), and wins it back evenly over the rest of the turn. A ring off centre would give a smooth wave, a missing tooth would change RL/RR. One gap that is too wide, with the other teeth a little closer together, fits a ring that has cracked and opened. This is a hint and not a proof, until the axle is out.
-
-(With 256 instead of 255 for the unwrapping, this drowns: every wrap adds a pulse that was not there.)
+- **One sharp step per turn = one gap that is too wide**, as in a cracked ring. That is RL, in every drive and every stretch from 45 to 124 km/h, also in the city drive without a fault: it falls back by about a pulse (half a tooth) at one spot and wins it back evenly over the rest of the turn.
+- A smooth wave would be a ring or hub off centre. Flat is healthy. (A missing tooth would show in RL/RR.)
+- It needs no fault and no special drive: 200 m above 30 km/h show a bad ring, 600 m a healthy one. **This is the main test before and after the axle change.** Until the axle is out, the crack itself is a strong suspicion.
+- It needs the right unwrapping. With 256 instead of 255 each wrap adds a pulse, which moves the place on the ring: the step of 0.94 becomes 0.11.
 
 ## What the hand-turn log is good for
 

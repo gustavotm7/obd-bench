@@ -96,8 +96,8 @@ def count(frames):
     return periods, totals
 
 
-def rhythm(turns, extra, orders):
-    """Strength in pulses at so many times per turn, after the slow trend (a parabola per 12 turns) is taken out."""
+def without_trend(turns, extra):
+    """(turn, pulses) without the slow trend: a parabola per 12 turns."""
     rest, a = [], 0
     while a < len(turns):
         b = a
@@ -114,7 +114,35 @@ def rhythm(turns, extra, orders):
             co = [m[c][3] / m[c][c] for c in range(3)]
             rest += [(t, y - co[0] - co[1] * v - co[2] * v * v) for t, v, y in zip(turns[a:b], x, extra[a:b])]
         a = b
-    return [abs(sum(y * cmath.exp(-2j * math.pi * o * t) for t, y in rest)) * 2 / len(rest) for o in orders] if len(rest) > 150 else None
+    return rest
+
+
+def ring(w, stretches, totals):
+    """Once per turn of wheel w, its background, and the biggest step from two teeth to the next two."""
+    orders = [1.0] + [o / 50 for o in range(30, 71) if abs(o / 50 - 1) > 0.07]
+    teeth = PER_TURN[w] // 2
+    strength, fold, hits, points, way = [0.0] * len(orders), [0.0] * teeth, [0] * teeth, 0, 0.0
+    others = (FL, FR) if w in (RL, RR) else (RR,)
+    for a, b in stretches:
+        turns = [(totals[x][w] - totals[a][w]) / PER_TURN[w] for x in range(a, b)]
+        extra = [(totals[x][w] - totals[a][w]) - sum((totals[x][o] - totals[a][o]) * PER_TURN[w] / PER_TURN[o] for o in others) / len(others) for x in range(a, b)]
+        rest = without_trend(turns, extra)
+        if len(rest) < 60:
+            continue
+        z = [sum(y * cmath.exp(-2j * math.pi * o * t) for t, y in rest) for o in orders]
+        strength = [s + 2 * abs(v) for s, v in zip(strength, z)]
+        points += len(rest)
+        way += turns[-1]
+        # Where the wheel stands is not known: each stretch is turned so that its rhythm begins at the same place.
+        by = cmath.phase(z[0]) / (2 * math.pi)
+        for t, y in rest:
+            i = int((t + by) % 1 * teeth) % teeth
+            fold[i] += y
+            hits[i] += 1
+    p = [f / max(1, h) for f, h in zip(fold, hits)]
+    step = max((p[i] + p[(i + 1) % teeth] - p[i - 1] - p[i - 2] for i in range(teeth)), key=abs) / 2
+    near = sorted(s / points for s in strength[1:])
+    return way, strength[0] / points, near[int(len(near) * 0.95)], step
 
 
 def analyse(path):
@@ -159,27 +187,19 @@ def analyse(path):
             print(line)
         i = j
 
-    # Stretches of at least 40 turns at more than 45 km/h with RL valid.
+    # Stretches without a break, faster than 30 km/h, all counters valid.
     s, found = None, []
     for x in range(51, len(frames) + 1):
-        ok = x < len(frames) and INVALID not in (frames[x][1][RL], frames[x - 1][1][RL]) and periods[x] and periods[x] < 40 and speeds(x, 50)[RR] > 45
+        ok = x < len(frames) and INVALID not in (frames[x][1][RL], frames[x - 1][1][RL]) and periods[x] and periods[x] < 40 and speeds(x, 50)[RR] > 30
         if ok and s is None:
             s = x
         if not ok and s is not None:
-            if (totals[x - 1][RR] - totals[s][RR]) / 94 >= 40:
+            if totals[x - 1][RR] - totals[s][RR] >= 20 * PER_TURN[RR]:
                 found.append((s, x - 1))
             s = None
-    orders = [1.0] + [o / 50 for o in range(30, 71) if abs(o / 50 - 1) > 0.07]
-    for a, b in found:
-        r = []
-        for w in (RL, RR):
-            t = [(totals[x][w] - totals[a][w]) / 94 for x in range(a, b)]
-            e = [(totals[x][w] - totals[a][w]) - 94 / 92 * sum(totals[x][f] - totals[a][f] for f in (FL, FR)) / 2 for x in range(a, b)]
-            r.append(rhythm(t, e, orders))
-        if all(r):
-            near = sorted(r[0][1:])
-            print(f"   {(totals[b][RR] - totals[a][RR]) / 94:5.0f} turns at {(totals[b][RR] - totals[a][RR]) / (at[b] - at[a]) * 50 / 94 * 7.2:4.0f} km/h: "
-                  f"once per turn RL {r[0][0]:.2f}, RR {r[1][0]:.2f} pulses; other rhythms of RL up to {near[int(len(near) * 0.95)]:.2f}")
+    for w in range(4):
+        way, once, near, step = ring(w, found, totals)
+        print(f"   {WHEELS[w]} over {way:5.0f} turns: step {step:+.2f} pulses, once per turn {once:.3f}, background {near:.3f}")
 
 
 for p in sys.argv[1:]:

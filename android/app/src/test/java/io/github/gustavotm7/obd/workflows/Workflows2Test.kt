@@ -75,8 +75,8 @@ class Analysis2Test {
     @Test fun whenItIsFixed() {
         fun first(d: WheelDrive) = WheelDriveAnalysis.evaluate(d).first()
         assertEquals("No fault in 35.0 km above 95 km/h: this looks fixed", first(fixed).title)
-        fun but(fastKm: Double = 35.0, rlRr: Double? = 1.0, cleared: Boolean = true, codes: List<Pair<String, String>>? = emptyList(), rhythm: String? = null) =
-            first(WheelDrive(emptyList(), fastKm, 3600.0, rlRr = rlRr, cleared = cleared, codes = codes, rhythm = rhythm))
+        fun but(fastKm: Double = 35.0, rlRr: Double? = 1.0, cleared: Boolean = true, codes: List<Pair<String, String>>? = emptyList(), ringFault: String? = null) =
+            first(WheelDrive(emptyList(), fastKm, 3600.0, rlRr = rlRr, cleared = cleared, codes = codes, ringFault = ringFault))
         assertEquals("an hour of town is no proof", "Only 3.0 km above 95 km/h (needs 20 km).", but(fastKm = 3.0).detail)
         assertEquals("Left / right is 0.970 on straights (needs 0.99 to 1.01).", but(rlRr = 0.97).detail)
         assertEquals("Not enough straight road to compare left and right.", but(rlRr = null).detail)
@@ -85,7 +85,9 @@ class Analysis2Test {
         for (d in listOf(but(fastKm = 3.0), but(rlRr = 0.97), but(rlRr = null), but(cleared = false), but(codes = null))) assertEquals(Severity.WARN to "No fault, but not proven fixed", d.severity to d.title)
         assertEquals("The fault came back: C1207 is stored again", but(codes = listOf("C1207" to "Status E8")).title)
         assertEquals("another code is another matter", Severity.WARN, but(codes = listOf("C1513" to "Status 20")).severity)
-        assertEquals("the ring's rhythm comes before \"fixed\"", "The rear left signal repeats with every turn of the wheel", but(rhythm = "x").title)
+        assertEquals("a bad ring comes before \"fixed\", also without a fault", Severity.BAD to "A tone ring is not whole", but(ringFault = "RL: one sharp step.").let { it.severity to it.title })
+        val healthy = WheelDriveAnalysis.evaluate(WheelDrive(emptyList(), 1.0, 90.0, rlRr = 1.0, cleared = true, codes = emptyList(), ringHealthy = true))
+        assertTrue(healthy.any { it.severity == Severity.OK && it.title == "The rear left tone ring is healthy" } && healthy.first().title == "No fault, but not proven fixed")
     }
 
     @Test fun driveCycleHints() {

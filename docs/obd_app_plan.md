@@ -59,7 +59,7 @@ VIN `KMHHT6KD4EU100000`. ISO 15765-4 CAN, 11-bit, 500 kbps (`ATSP6`). The OBD po
 
 **Known codes on this car:** C1207 (rear-left wheel speed sensor range/performance; mounting face cleaned and spacer fitted, but it still sets; new HL Mando 25A5040 sensor), C1513 (brake light switch).
 
-**Status 2026-12-26: suspected cracked rear-left tone ring.** Photos strongly suggest it, and RL's signal repeats once per turn of the wheel in every log, also without a fault (`testdata/README.md`). Not confirmed until the axle is out. The ring is part of the rear axle: 47 teeth; rear left, manual: Hyundai 49600-2M400. The logs so far are "suspected cracked ring"; one after the axle change will be the healthy reference. Shop manual: rear sensor air gap 0.5–1.5 mm, sensor bolt torque 6.9–10.8 N·m.
+**Status 2026-12-26: suspected cracked rear-left tone ring.** Photos strongly suggest it, and RL's signal has one sharp step in every turn of the wheel in every log, also without a fault (`testdata/README.md`). Not confirmed until the axle is out. The ring is part of the rear axle: 47 teeth; rear left, manual: Hyundai 49600-2M400. The logs so far are "suspected cracked ring"; one after the axle change will be the healthy reference. Shop manual: rear sensor air gap 0.5–1.5 mm, sensor bolt torque 6.9–10.8 N·m.
 
 **Car 2 (later): 2000 Honda S2000 (AP1).** OBD-II over K-line, ISO 9141-2 (`ATSP3`). Engine data only.
 

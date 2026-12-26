@@ -203,7 +203,7 @@ private fun AnalyseCard(vm: MainViewModel) {
         st.problem?.let { Text(it, Modifier.padding(top = 8.dp), color = Palette.bad) }
         st.comparison?.let { c ->
             Spacer(Modifier.height(12.dp))
-            Text(c.verdict, style = MaterialTheme.typography.titleMedium, color = when (c.outcome) { DriveComparison.Outcome.STILL_THERE -> Palette.bad; DriveComparison.Outcome.NOT_PROVEN -> Palette.warn; DriveComparison.Outcome.FIXED -> Palette.ok })
+            Text(c.verdict, style = MaterialTheme.typography.titleMedium, color = when (c.outcome) { DriveComparison.Outcome.STILL_THERE -> Palette.bad; DriveComparison.Outcome.NOT_PROVEN -> Palette.warn; else -> Palette.ok })
             Spacer(Modifier.height(6.dp))
             CompareRow("", "Before", "After", bold = true)
             c.rows.forEach { CompareRow(it.what, it.before, it.after) }
@@ -218,7 +218,8 @@ private fun AnalyseCard(vm: MainViewModel) {
                 Text("${an.frames} frames", color = Palette.muted)
                 Spacer(Modifier.height(6.dp))
                 Text(r.report.verdict(), style = MaterialTheme.typography.titleMedium)
-                listOfNotNull(r.report.sameTurns(), r.report.rhythm()).forEach { Text(it, Modifier.padding(top = 6.dp), color = Palette.warn, style = MaterialTheme.typography.bodyMedium) }
+                listOfNotNull(r.report.ringFault(), r.report.sameTurns()).forEach { Text(it, Modifier.padding(top = 6.dp), color = Palette.warn, style = MaterialTheme.typography.bodyMedium) }
+                r.report.rings?.let { Spacer(Modifier.height(10.dp)); RingChart(it) }
                 Spacer(Modifier.height(8.dp))
                 // Before and after a repair: the next log that is analysed stands beside this one.
                 BigOutlinedButton(if (st.comparing) "Now tap Analyse at the other log · Cancel" else "Compare with another log", { vm.logAnalysis.compare(!st.comparing) })

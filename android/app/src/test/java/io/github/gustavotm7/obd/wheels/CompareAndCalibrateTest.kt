@@ -27,21 +27,24 @@ class CompareAndCalibrateTest {
         val worse = DriveComparison(night, city)
         assertEquals(city, worse.before)
         assertEquals(DriveComparison.Outcome.STILL_THERE, worse.outcome)
-        assertEquals("Still there: 6 RL fault(s) in the later drive, 0 in the earlier one.", worse.verdict)
+        assertTrue(worse.verdict, worse.verdict.startsWith("The rear left tone ring is still bad (before: step of 0.") && worse.verdict.endsWith("6 RL fault(s) in the later drive, 0 in the earlier one."))
         assertTrue(worse.toText(), "Turns to the fault: — → 310, 3" in worse.toText() && "At the start: fine → already latched" in worse.toText())
 
-        // The city drive as if after the repair: without a fault, but slow, and the ring still shows.
-        val slow = DriveComparison(night, city.copy(startWallMs = night.startWallMs + 1))
-        assertEquals(DriveComparison.Outcome.NOT_PROVEN, slow.outcome)
-        assertTrue(slow.verdict, "only 0.0 km above 95 km/h" in slow.verdict && "still repeats with every turn" in slow.verdict)
+        // The city drive as if after the repair: no fault, but the ring still shows. That is no repair.
+        val same = DriveComparison(night, city.copy(startWallMs = night.startWallMs + 1))
+        assertEquals(same.verdict, DriveComparison.Outcome.STILL_THERE, same.outcome)
 
-        // A new axle: far and fast enough, no rhythm.
+        // A new axle, through town: the ring is judged at once, the highway is still to come.
         val b = Bench()
-        b.drive(30.0, kmh4(118.0))
-        val good = b.report.build().copy(startWallMs = night.startWallMs + 1, fastKm = 21.0)
-        val done = DriveComparison(night, good)
-        assertEquals(done.verdict, DriveComparison.Outcome.FIXED, done.outcome)
-        assertTrue(done.verdict, "Read the ABS codes as well" in done.verdict && "rhythm of once per turn is gone" in done.verdict)
+        b.drive(90.0, kmh4(50.0))
+        val town = b.report.build().copy(startWallMs = night.startWallMs + 1)
+        val good = DriveComparison(night, town)
+        assertEquals(good.verdict, DriveComparison.Outcome.RING_GOOD, good.outcome)
+        assertTrue(good.verdict, "tone ring is healthy (before: step of 0." in good.verdict && "20 km above 95 km/h (so far 0.0 km)" in good.verdict && "no C1207" in good.verdict)
+        assertEquals(DriveComparison.Outcome.FIXED, DriveComparison(night, town.copy(fastKm = 21.0)).outcome)
+
+        val short = Bench().apply { drive(20.0, kmh4(50.0)) }.report.build().copy(startWallMs = night.startWallMs + 1)
+        assertEquals(DriveComparison.Outcome.NOT_PROVEN, DriveComparison(night, short).outcome)
     }
 
     @Test fun oneSpeedIsAFirstIdeaOnly() {

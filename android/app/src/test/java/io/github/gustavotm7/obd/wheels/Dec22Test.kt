@@ -43,6 +43,9 @@ class Dec22Test {
         assertEquals(0, r.stalls.sum() + r.deviations)
         assertEquals("not 158, as from the arrival times", 113.7, r.maxKmh, 1.5)
         assertNull("two faults make no pattern", r.sameTurns())
+        val first = r.faults[0].since!!
+        assertEquals("counted, without the break", 1061.0, first.turns - first.estimated, 5.0)
+        assertEquals(27.6, first.unseenS, 0.2)
     }
 
     @Test fun night() {
@@ -50,7 +53,7 @@ class Dec22Test {
         val r = a.report
         println(r.toText())
         println(r.sameTurns())
-        println(r.rhythm())
+        println(r.ringFault())
         assertEquals(68304, r.frames)
         // Invalid from the first frame on: an old fault. Then six new ones, each until the codes were cleared.
         assertEquals(listOf(RL), r.latchedAtStart)
@@ -70,37 +73,79 @@ class Dec22Test {
         assertTrue("${r.sameTurns()}", r.sameTurns()!!.startsWith("The faults come after a similar number of wheel turns"))
     }
 
-    /** The rear left signal repeats with each turn in every drive, the one without a fault included; the right one does not. */
-    @Test fun oncePerTurn() {
+    /** The rear left ring shows in every drive, the one without a fault included; no other wheel has anything like it. */
+    @Test fun oneSharpStepPerTurn() {
         for ((name, turns) in listOf("genesis_20261222_123527.csv.gz" to 1400, "genesis_20261222_232630.csv.gz" to 1600, "genesis_4b1_highway_faults.csv" to 1000, "genesis_4b1_city_clean.csv" to 400)) {
             val r = Recorded.analyse(name, emptyList()).report
-            val o = r.oncePerTurn!!
-            println("$name: ${r.lines().last { "experimental" in it.first }.second}, jump %.2f".format(o.jump))
-            assertTrue("$name: ${o.turns}", o.turns > turns)
-            assertEquals(name, 0.34, o.rl, 0.05)
-            assertTrue("$name: RR ${o.rr}, others ${o.others}", o.rr < 0.07 && o.others < 0.07)
-            assertTrue(name, o.clear && o.atOneSpot)
-            assertTrue(r.rhythm()!!, "at one spot, by about 1." in r.rhythm()!!)
+            println("$name: " + r.rings!!.joinToString(" | ") { "${WHEELS[it.wheel]} ${it.shape} step %.2f, once %.3f, others %.3f, %.0f turns".format(it.step, it.once, it.background, it.turns) })
+            val rl = r.ring(RL)!!
+            assertTrue("$name: ${rl.turns}", rl.turns > turns)
+            assertEquals(name, RingProfile.Shape.STEP, rl.shape)
+            assertEquals(name, 47, rl.teeth.size)
+            assertTrue("$name: step ${rl.step}", rl.step in -1.1..-0.65)
+            assertEquals(name, 0.34, rl.once, 0.05)
+            assertTrue("$name: ${rl.background}", rl.background < 0.07)
+            for (p in r.rings.filter { it.wheel != RL }) {
+                assertEquals("$name ${WHEELS[p.wheel]}", RingProfile.Shape.FLAT, p.shape)
+                assertTrue("$name ${WHEELS[p.wheel]}: ${p.step}, ${p.once}", kotlin.math.abs(p.step) < 0.25 && p.once < 0.08)
+            }
+            assertTrue(r.ringFault()!!, r.ringFault()!!.startsWith("RL: one sharp step of ") && r.ringFault()!!.endsWith("One gap in the tone ring is too wide, as in a cracked ring."))
         }
     }
 
-    /** A healthy car, a ring off centre, and one with a wide gap: only the last two say something, and not the same. */
-    @Test fun oncePerTurnOnSimulatedRings() {
-        fun ring(shape: (Double) -> Double): OncePerTurn.Result {
-            val o = OncePerTurn(listOf(92, 92, 94, 94))
+    /** Unwrapped with 256 steps, each wrap adds a pulse, which moves the place on the ring: the step smears away. */
+    @Test fun theOldUnwrappingHidTheRing() {
+        for (name in listOf("genesis_20261222_123527.csv.gz", "genesis_20261222_232630.csv.gz", "genesis_4b1_highway_faults.csv", "genesis_4b1_city_clean.csv")) {
+            val old = LogAnalysis.analyse(LogReader.readFrames(Recorded.text(name)), Vehicles.GenesisBK2.wheels!!.copy(counterSteps = 256), 2.0).report.ring(RL)!!
+            assertTrue("$name: ${old.shape}, ${old.step}", old.shape == RingProfile.Shape.FLAT && kotlin.math.abs(old.step) < 0.3)
+        }
+    }
+
+    /** A healthy ring, one off centre, and one with a wide gap at each wheel; and what is too short to tell. */
+    @Test fun simulatedRings() {
+        fun rings(wheel: Int, seconds: Int = 60, shape: (Double) -> Double): List<RingProfile> {
+            val o = RingCheck(listOf(92, 92, 94, 94))
             val c = PulseSpeedCalculator(Vehicles.GenesisBK2.wheels!!, 2.0)
-            for (n in 0 until 50 * 60) {
+            for (n in 0 until 50 * seconds) {
                 val front = n * 14.3
                 val rear = front * 94 / 92 * 0.983
-                val rl = rear + shape(rear / 94 % 1)
-                o.onStep(c.onFrame(n * 20L, listOf(front, front + 0.4, rl, rear + 0.3).map { ((it + 5).toLong() % 255).toInt() }.toIntArray()))
+                val at = doubleArrayOf(front, front + 0.4, rear, rear + 0.3)
+                at[wheel] += shape(at[wheel] / (if (wheel < 2) 92 else 94) % 1)
+                o.onStep(c.onFrame(n * 20L, IntArray(4) { ((at[it] + 5).toLong() % 255).toInt() }))
             }
             return o.result()!!
         }
-        assertTrue(ring { 0.0 }.let { !it.clear && it.rl < 0.05 })
-        assertTrue(ring { 0.4 * kotlin.math.sin(2 * Math.PI * it) }.let { it.clear && !it.atOneSpot })
-        val crack = ring { 1.1 * (it - 0.5) }
-        assertTrue(crack.clear && crack.atOneSpot)
-        assertEquals(1.1, crack.jump, 0.15)
+        for (w in 0 until 4) {
+            assertTrue(rings(w) { 0.0 }.all { it.shape == RingProfile.Shape.FLAT })
+            val off = rings(w) { 0.4 * kotlin.math.sin(2 * Math.PI * it) }
+            assertEquals(WHEELS[w], RingProfile.Shape.WAVE, off[w].shape)
+            val crack = rings(w) { 1.1 * (it - 0.5) }
+            assertEquals(WHEELS[w], RingProfile.Shape.STEP, crack[w].shape)
+            assertEquals(WHEELS[w], -0.95, crack[w].step, 0.2)
+            // The others are not blamed for it.
+            for (p in off + crack) if (p.wheel != w) assertTrue("${WHEELS[w]} bad, ${WHEELS[p.wheel]} ${p.shape} ${p.step}", !p.bad)
+        }
+        // 200 m are enough to see a crack, but not to call a ring healthy.
+        assertEquals(RingProfile.Shape.STEP, rings(RL, 18) { 1.1 * (it - 0.5) }[RL].shape)
+        assertEquals(RingProfile.Shape.UNKNOWN, rings(RL, 18) { 0.0 }[RL].shape)
+    }
+
+    /** A long break, like the 205 s of 26 December: neither its way nor its time is made up. */
+    @Test fun aLongBreakIsLeftOut() {
+        val b = Bench()
+        b.det.lastClearMs = 1
+        b.drive(20.0, kmh4(100.0))
+        b.sim.frame(kmh4(100.0), periodMs = 205_000)
+        b.calc.windowStarts()
+        b.drive(20.0, kmh4(100.0))
+        b.flag(RL)
+        b.drive(1.0, kmh4(100.0))
+        val r = b.report.build()
+        assertEquals(205.0, r.missedS, 0.1)
+        assertEquals("frames per second while it listened", 50.0, r.framesPerS, 0.5)
+        val s = r.faults.single().since!!
+        assertEquals(205.0, s.unseenS, 0.1)
+        assertEquals("40 s at 100 km/h", 555.0, s.turns, 10.0)
+        assertTrue(s.text(), "at least 1.11 km" in s.text() && s.text().endsWith("since the clear (205 s of it not recorded)"))
     }
 }

@@ -5,8 +5,10 @@ import io.github.gustavotm7.obd.obd.Power
 import io.github.gustavotm7.obd.util.rangeShown
 import io.github.gustavotm7.obd.util.shown
 import io.github.gustavotm7.obd.vehicles.VehicleProfile
+import io.github.gustavotm7.obd.wheels.DriveReport
 import io.github.gustavotm7.obd.wheels.RL
 import io.github.gustavotm7.obd.wheels.RR
+import io.github.gustavotm7.obd.wheels.RingProfile
 import io.github.gustavotm7.obd.wheels.WheelMonitor
 import io.github.gustavotm7.obd.wheels.WheelState
 import java.io.IOException
@@ -143,6 +145,7 @@ class WheelSensorWorkflow(private val wheels: WheelMonitor, private val abs: Abs
                     readouts = listOf(
                         Readout("Rear right", shown(sp?.get(RR), "km/h", 1)),
                         Readout("Left / right", if (sp != null && sp[RR] > 1) "%.3f".format(Locale.US, sp[RL] / sp[RR]) else "–"),
+                        ring(st?.report),
                         Readout("Above ${shown(95.0, "km/h")}", shown(st?.let(::km95) ?: 0.0, "km", 1)),
                         Readout("Monitor", st?.status ?: "starting"),
                     ),
@@ -159,9 +162,22 @@ class WheelSensorWorkflow(private val wheels: WheelMonitor, private val abs: Abs
             WheelDrive(
                 faults = r?.faults.orEmpty().drop(onsetsAtStart), fastKm = km95(end),
                 recordedS = (r?.recordedS ?: 0.0) - (before?.recordedS ?: 0.0), missedS = (r?.missedS ?: 0.0) - (before?.missedS ?: 0.0),
-                rlRr = r?.rlRrStraight, endedBy = if (wheels.isRunning) null else end.error, rhythm = r?.rhythm(),
+                rlRr = r?.rlRrStraight, endedBy = if (wheels.isRunning) null else end.error, ringFault = r?.ringFault(), ringHealthy = r?.ring(RL)?.shape == RingProfile.Shape.FLAT,
                 cleared = cleared, codes = abs.read(), problems = problems,
             ),
+        )
+    }
+
+    /** The rear left tone ring shows after some hundred metres, long before a fault. */
+    private fun ring(r: DriveReport?): Readout {
+        val p = r?.ring(RL)
+        return Readout(
+            "Tone ring", when {
+                p == null -> "drive above ${shown(30.0, "km/h")}"
+                p.shape == RingProfile.Shape.UNKNOWN -> "measuring, %.0f turns".format(Locale.US, p.turns)
+                else -> r.ringState(RL)
+            },
+            if (p?.bad == true) Severity.BAD else null,
         )
     }
 

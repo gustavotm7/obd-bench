@@ -11,6 +11,7 @@
 | RL/RR just before each fault | 1.000 / 1.001 / 0.998 | – | 1.000 / 0.999 | 0.99 to 1.01 |
 | Stalls / deviation alarms | 0 / 0 | 0 / 0 | 0 / 0 | 0 / 0 |
 | Top speed over 2 s | 117 | 84 | 114 | 124 |
+| One wheel turn: step of RL / the biggest of the others | 0.84 / 0.15 | 0.69 / 0.22 | 0.94 / 0.09 | 0.97 / 0.09 |
 | Once per turn, RL / RR | 0.35 / 0.02 | 0.33 / 0.04 | 0.35 / 0.04 | 0.35 / 0.03 |
 
 Pulse for pulse, app and script differ by nothing in the log of 12:35, and by two wraps (510 pulses of about 5 million)

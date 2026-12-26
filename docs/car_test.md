@@ -40,9 +40,10 @@ bottom of the connection page (button at the top right).
 Only with a build after 62: that one could stop recording without a word, and took the speed from the arrival of the
 frames.
 
-**In town first:** 2 km above 45 km/h are enough to see whether RL's signal repeats with every turn of the wheel
-(report, "Once per turn"). Until now it does in every log: RL 0.35 pulses, RR 0.02 to 0.04. After the axle change it should
-be gone. Send that log as well: it will be the healthy reference.
+**In town first:** open **Tools → Wheel speeds** and drive 1 km above 30 km/h, then **Report**. "One turn of the wheel" shows RL
+with one sharp step (0.7 to 1.0 pulses until now, in every drive) and RR flat. After the axle change both should be flat, and
+the step below 0.25. This is the main test of the repair; it needs no fault. Send that log as well: it will be the healthy
+reference.
 
 **Then the highway:**
 
@@ -52,7 +53,7 @@ be gone. Send that log as well: it will be the healthy reference.
 | 12 | Drive at 100–120 km/h where legal, at least 20 km | It ends by itself at the first fault, with speed, distance and wheel turns since the clear; or tap Finish: "this looks fixed" only after 20 km above 95 km/h, with left like right and no C1207 |
 | 13 | Look at the result | No line "The recording ended by itself", and little or nothing "not recorded" |
 
-Do it before and after the repair, on the same road. **Tools → Log → Analyse**, then **Compare with another log**, puts the
+Do it before and after the repair, on the same road. **Logs → Analyse**, then **Compare with another log**, puts the
 two side by side.
 
 ## Then send

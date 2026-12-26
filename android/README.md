@@ -166,10 +166,14 @@ Two more real drives with the rear left fault (`testdata/README.md`), and what t
   pulses. FF from the first frame on is shown as "already latched at the start" and is no new fault.
 - **Each fault with its way since the clear:** time, distance, wheel turns, speed. If at least three come after a similar number of
   turns while the time differs, the report points to a part that turns with the wheel.
-- **Once per turn (experimental):** does RL's signal repeat with each turn of the wheel? Compared with other rhythms and with
-  RR. It says whether it is a jump at one spot (a crack) or a smooth wave (off centre), and that this is a hint only.
+- **One wheel turn: is the tone ring whole?** Each wheel's signal, laid over one turn tooth by tooth: one sharp step is a gap too
+  wide, as in a cracked ring; a smooth wave is a ring or hub off centre; flat is healthy. It shows in any normal drive, without
+  a fault: 200 m above 30 km/h for a bad ring, 600 m for a healthy one. On the Genesis RL has a step of 0.7 to 1.0 pulses in
+  every drive, all other wheels at most 0.2. In the drive report (with a picture), in analysed logs, and live in the C1207 test.
 - **Tyres by the car's own speed:** Calibrate → Read the car's speed, at three steady speeds; from fewer it is "provisional".
-- **Before and after a repair:** Log → Analyse → Compare with another log.
+- **Before and after a repair:** Logs → Analyse → Compare with another log. The tone ring comes first: a town drive is enough
+  to see whether the new one is good. C1207 still needs the highway.
+- **Long breaks are left out:** minutes without frames are not in the averages, and the way in them is not guessed ("at least").
 - **The VIN stays out of what you share:** logs, texts, reports and the PDF, and the Bluetooth address too. A switch (connection
   page, and on the report) puts the VIN in.
 - **C1207 test:** the tone ring comes first in the inspection, and in what to do when the fault comes back: every tooth through the
