@@ -157,11 +157,12 @@ private fun SideTabs(tab: Tab, onSelect: (Tab) -> Unit) {
 /** Vehicle on the left, connection state on the right; tapping it opens the connection sheet. */
 @Composable
 private fun TopBar(vm: MainViewModel, state: SessionState, onConnection: () -> Unit) {
+    val supply by vm.supply.collectAsStateWithLifecycle()
     val (dot, text) = when (state) {
         SessionState.Disconnected -> Palette.muted to "Connect"
         is SessionState.Connecting -> Palette.warn to "Connecting…"
         is SessionState.Initialising -> Palette.warn to "Initialising…"
-        is SessionState.Ready -> Palette.ok to state.info.voltage.ifBlank { "Connected" } + if (state.info.simulated) " · Demo" else ""
+        is SessionState.Ready -> Palette.ok to vm.batteryText(state.info, supply).ifBlank { "Connected" } + if (state.info.simulated) " · Demo" else ""
         is SessionState.Failed -> Palette.bad to "Not connected"
     }
     val scan by vm.diag.scan.collectAsStateWithLifecycle()

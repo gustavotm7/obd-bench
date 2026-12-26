@@ -8,12 +8,14 @@ import io.github.gustavotm7.obd.transport.Transport
 import io.github.gustavotm7.obd.vehicles.Vehicles
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -109,14 +111,17 @@ class ElmSessionDemoTest {
     }
 
     /** A reply that arrives in the very moment the wait is over is late, but it must not vanish: a prompt may be in it. */
+    @OptIn(ExperimentalCoroutinesApi::class)
     @Test fun nothingIsLostAtTheTimeout() = runBlocking {
         val (session, log) = newSession()
-        session.connect(DemoTransport(responseDelayMs = 2, startMonitoring = false), Vehicles.GenesisBK2)
+        val demo = DemoTransport(responseDelayMs = 2, startMonitoring = false)
+        session.connect(demo, Vehicles.GenesisBK2)
         log.flush()
         val before = log.file.readLines().size
         repeat(800) {
-            session.command("ATI", timeoutMs = 2L + it % 4) // around the time the reply takes
-            delay(8) // a late reply is there by now; the next command throws it away, and says so
+            val r = session.command("ATI", timeoutMs = 2L + it % 4) // around the time the reply takes
+            // The next command throws a late reply away, and says so. On a busy computer it takes a while to come.
+            if (r.error == ElmError.TIMEOUT) withTimeoutOrNull(2_000) { while (demo.incoming.isEmpty) delay(1) }
         }
         session.command("ATE0")
         log.flush()

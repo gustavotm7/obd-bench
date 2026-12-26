@@ -5,10 +5,12 @@ import io.github.gustavotm7.obd.elm.ElmSession
 import io.github.gustavotm7.obd.log.SessionLogger
 import io.github.gustavotm7.obd.obd.ObdService
 import io.github.gustavotm7.obd.transport.DemoTransport
+import io.github.gustavotm7.obd.transport.Transport
 import io.github.gustavotm7.obd.util.METRIC_UNIT
 import io.github.gustavotm7.obd.util.Units
 import io.github.gustavotm7.obd.vehicles.VehicleProfile
 import io.github.gustavotm7.obd.vehicles.Vehicles
+import io.github.gustavotm7.obd.wheels.FaultyMonitor
 import io.github.gustavotm7.obd.wheels.WheelMonitor
 import java.nio.file.Files
 import kotlinx.coroutines.CoroutineScope
@@ -29,12 +31,12 @@ import org.junit.Test
 class WorkflowRunTest {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
-    private inner class Rig(val car: DemoTransport, profile: VehicleProfile = Vehicles.GenesisBK2) {
+    private inner class Rig(val car: DemoTransport, profile: VehicleProfile = Vehicles.GenesisBK2, link: Transport = car) {
         val log = SessionLogger(Files.createTempDirectory("wf").toFile(), profile.id)
         val session = ElmSession(scope, log)
         val obd = ObdService(session, log, profile)
 
-        init { runBlocking { session.connect(car, profile) } }
+        init { runBlocking { session.connect(link, profile) } }
 
         /** Runs [w]; [tap] answers each new title that shows a button. Returns the findings and the number of taps. */
         fun run(w: Workflow, scale: Double = 0.05, person: Boolean = true, seen: MutableSet<String> = mutableSetOf(), tap: (StepView) -> UserAction? = { null }): Pair<List<Finding>, Int> = runBlocking {
@@ -102,6 +104,23 @@ class WorkflowRunTest {
     }
 
     /** With the engine running and nobody to stop it, Skip leaves out what cannot be measured, and the result says so. */
+    /** As on the real car: the adapter said 11.2 V, the engine computer 11.93 V. */
+    @Test fun batteryWithAnAdapterThatReadsTooLow() {
+        val r = Rig(DemoTransport(responseDelayMs = 3))
+        r.car.demoAdapterHigh = -0.7
+        val (f, _) = r.run(BatteryWorkflow(r.obd), scale = 0.1) { if (it.primary != null) UserAction.PRIMARY else null }
+        assertEquals(titles(f), "Battery and charging are fine", f.first().title)
+        assertTrue(titles(f), f.any { it.title == "The adapter reads 0.7 V too low: corrected" })
+        assertTrue(titles(f), f.any { it.title.startsWith("Resting 12.5") || it.title.startsWith("Resting 12.4") })
+    }
+
+    @Test fun batteryWithAnAdapterThatReadsTooHigh() {
+        val r = Rig(DemoTransport(responseDelayMs = 3))
+        r.car.demoAdapterHigh = 0.8
+        val (f, _) = r.run(BatteryWorkflow(r.obd), scale = 0.1) { if (it.primary != null) UserAction.PRIMARY else null }
+        assertTrue(titles(f), f.any { it.severity == Severity.WARN && it.title == "The adapter and the engine computer differ by 0.8 V" })
+    }
+
     @Test fun batteryWithTheEngineRunning() {
         val r = Rig(DemoTransport(responseDelayMs = 3))
         val (f, _) = r.run(BatteryWorkflow(r.obd), person = false) { UserAction.SECONDARY }
@@ -218,6 +237,50 @@ class WorkflowRunTest {
         assertTrue(titles(f), f.any { it.title.startsWith("No fault, but only") })
         assertTrue(titles(f), f.any { it.title == "Inspection: Tone ring and bearing" })
         assertTrue(!wheels.isRunning)
+    }
+
+    /** Runs the wheel test on the highway; [during] happens once frames came in. The ABS answers [after] at the end. */
+    private fun highway(after: List<Pair<String, String>>?, clears: Boolean = true, scale: Double = 0.0008, during: suspend (FaultyMonitor) -> Unit): List<Finding> {
+        val car = DemoTransport(responseDelayMs = 3, speedKmh = 110.0)
+        val link = FaultyMonitor(car)
+        val r = Rig(car, link = link)
+        val wheels = WheelMonitor(scope, r.session, r.log, Vehicles.GenesisBK2, 2.0, windowMs = 300)
+        var reads = 0
+        val abs = object : AbsAccess {
+            override suspend fun read() = if (reads++ == 0) listOf("C1207" to "Stored") else after
+            override suspend fun clear() = clears
+        }
+        val w = WheelSensorWorkflow(wheels, abs)
+        val trouble = scope.launch {
+            while ((wheels.state.value.report?.frames ?: 0) < 40) delay(5)
+            during(link)
+        }
+        return r.run(w, scale = scale) { if (it.primary != null) UserAction.PRIMARY else null }.first.also { trouble.cancel() }
+    }
+
+    /** In the car the recording ended after 59 s, and the test went on for three minutes without it. */
+    @Test fun wheelSensorTestEndsWithItsRecording() {
+        val f = highway(after = emptyList(), scale = 1.0) { it.drop() }
+        assertTrue(titles(f), f.any { it.severity == Severity.WARN && it.title == "The recording ended by itself" })
+        assertTrue(titles(f), f.none { it.severity == Severity.OK })
+        assertEquals("only what was recorded", "0 min recorded", f.single { it.title.endsWith("min recorded") }.title)
+    }
+
+    @Test fun aCodeThatCameBackCountsWithoutTheMoment() {
+        val f = highway(after = listOf("C1207" to "Active")) { }
+        assertEquals(titles(f), "The fault came back: C1207 is stored again", f.first().title)
+        assertEquals("told once", 1, f.count { "C1207" in it.title })
+    }
+
+    /** Not cleared before: it may be the old one. */
+    @Test fun anOldCodeIsNoNewFault() {
+        val f = highway(after = listOf("C1207" to "Stored"), clears = false) { }
+        assertTrue(titles(f), f.none { it.severity == Severity.BAD } && f.any { it.title == "ABS code C1207" })
+    }
+
+    @Test fun unreadCodesAreNotClean() {
+        val f = highway(after = null) { }
+        assertTrue(titles(f), f.any { it.severity == Severity.WARN && it.title == "ABS codes not read after the drive" })
     }
 
     @Test fun cancellingStopsTheWheelMonitor() = runBlocking {

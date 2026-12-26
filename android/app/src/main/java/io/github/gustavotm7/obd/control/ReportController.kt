@@ -93,7 +93,7 @@ class ReportController(
                     val now = System.currentTimeMillis()
                     _state.update { it.copy(busy = "Reading monitor tests") }
                     val v = g.obd.readFacts(listOf(0x21, 0x30, 0x31, 0x4D, 0x4E)).mapValues { it.value.value.toInt() }
-                    val volts = g.obd.voltage()
+                    val volts = g.obd.checkSupply()?.volts ?: g.obd.voltage()
                     // Modes 05, 06 and 09 are optional on many cars.
                     val monitors = try {
                         g.obd.monitorReport { p -> _state.update { it.copy(busy = p) } }

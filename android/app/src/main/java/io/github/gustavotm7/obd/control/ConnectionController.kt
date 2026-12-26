@@ -73,14 +73,26 @@ class ConnectionController(private val g: AppGraph, private val app: Application
         g.scanner.stopScan()
     }
 
+    /** The real adapter that was connected last in this run of the app. Null after a demo or a replay. */
+    @Volatile private var current: FoundDevice? = null
+
+    private fun transport(d: FoundDevice): Transport? = when (d.kind) {
+        FoundDevice.Kind.WIFI -> WifiTransport.parse(d.address)?.let { (host, port) -> WifiTransport(app, host, port) }
+        FoundDevice.Kind.BLE -> g.scanner.remoteDevice(d.address)?.let { BleTransport(app, it) }
+        else -> g.scanner.adapter?.let { a -> g.scanner.remoteDevice(d.address)?.let { ClassicTransport(a, it) } }
+    }
+
     fun connect(d: FoundDevice) {
-        val t: Transport = when (d.kind) {
-            FoundDevice.Kind.WIFI -> WifiTransport.parse(d.address)?.let { (host, port) -> WifiTransport(app, host, port) }
-            FoundDevice.Kind.BLE -> g.scanner.remoteDevice(d.address)?.let { BleTransport(app, it) }
-            else -> g.scanner.adapter?.let { a -> g.scanner.remoteDevice(d.address)?.let { ClassicTransport(a, it) } }
-        } ?: return
+        val t = transport(d) ?: return
         saveLast(LastDevice(d.address, d.name, d.kind))
-        open(t)
+        open(t, device = d)
+    }
+
+    /** One try to get back the adapter whose connection was lost. True: connected, null: there is none. */
+    suspend fun again(): Boolean? {
+        val t = current?.let(::transport) ?: return null
+        g.connect(t)
+        return g.session.state.value is SessionState.Ready
     }
 
     /** Connects to a Wi-Fi adapter at "host:port" (default 192.168.0.10:35000). False: not an address. */
@@ -119,10 +131,18 @@ class ConnectionController(private val g: AppGraph, private val app: Application
         g.scope.launch { g.session.disconnect() }
     }
 
-    private fun open(t: Transport, demo: DemoTransport? = null) {
+    private fun open(t: Transport, demo: DemoTransport? = null, device: FoundDevice? = null) {
         stopScan()
+        val same = device != null && device.address == current?.address
+        current = device
         this.demo = demo
         g.scope.launch {
+            if (!same && g.wheels.isRunning) {
+                // A recording may still wait for its adapter. It must not go on with another car.
+                g.wheels.stop()
+                g.session.disconnect()
+                g.wheels.join()
+            }
             if (demo == null) g.scanner.awaitQuiet()
             g.connect(t)
         }

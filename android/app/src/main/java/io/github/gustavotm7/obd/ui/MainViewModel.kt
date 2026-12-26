@@ -3,19 +3,21 @@ package io.github.gustavotm7.obd.ui
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import io.github.gustavotm7.obd.ObdApp
+import io.github.gustavotm7.obd.elm.AdapterInfo
 import io.github.gustavotm7.obd.elm.SessionState
 import io.github.gustavotm7.obd.gps.GpsLogger
 import io.github.gustavotm7.obd.gps.GpsSpeed
 import io.github.gustavotm7.obd.graph
-import io.github.gustavotm7.obd.service.WheelService
+import io.github.gustavotm7.obd.obd.ObdService
 import io.github.gustavotm7.obd.util.Units
 import io.github.gustavotm7.obd.vehicles.VehicleProfile
+import java.io.File
+import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withContext
-import java.io.File
 
 /**
  * What the screens share: which tool is open, and access to the controllers. The work itself is in
@@ -99,10 +101,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** For a car that does not report its VIN. */
     fun chooseVehicle(p: VehicleProfile) = g.choose(p, diag.engine.value.vin)
 
-    fun startWheels() {
-        wheels.start()
-        if (wheels.isRunning) WheelService.start(getApplication())
-    }
+    fun startWheels() = wheels.start()
+
+    val supply get() = g.obd.supply
+
+    /** Battery voltage for the top bar: from connecting, or better since. */
+    fun batteryText(info: AdapterInfo, s: ObdService.Supply?): String =
+        s?.takeIf { it.connection == session.connectionId }?.let { "%.1fV".format(Locale.US, it.volts) } ?: info.voltage
 
     val defaultCircumferenceM: Double get() = profile.wheels?.defaultCircumferenceM ?: 2.0
     fun setCircumference(m: Double) { g.circumferenceM = m }

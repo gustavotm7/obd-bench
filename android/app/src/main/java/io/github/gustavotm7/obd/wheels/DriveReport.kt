@@ -35,7 +35,16 @@ data class DriveReport(
     val distanceKm: Double,
     val maxKmh: Double,
     val circumferenceM: Double,
+    /** Within [durationS], time without frames: a fault in it was seen only if it was still there afterwards. */
+    val missedS: Double = 0.0,
+    /** Distance at 95 km/h or more. */
+    val fastKm: Double = 0.0,
+    /** Why the run ended by itself; null when it was stopped. */
+    val endedBy: String? = null,
 ) {
+    /** The time that was really recorded. */
+    val recordedS: Double get() = durationS - missedS
+
     val onsets: IntArray get() = IntArray(4) { w -> faults.count { it.wheel == w } }
 
     /** A real drive, or one with a fault: opening the page again must not start over and lose it. */
@@ -44,18 +53,22 @@ data class DriveReport(
     fun lines(): List<Pair<String, String>> {
         fun r(v: Double?) = v?.let { "%.4f".format(Locale.US, it) } ?: "—"
         fun perWheel(a: IntArray) = WHEELS.indices.joinToString("  ") { "${WHEELS[it]} ${a[it]}" }
-        val time = SimpleDateFormat("HH:mm:ss", Locale.US)
+        val clock = SimpleDateFormat("HH:mm:ss", Locale.US)
         val out = mutableListOf(
             "Start" to SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(Date(startWallMs)),
-            "Duration" to "%d min %02d s".format(Locale.US, durationS.toLong() / 60, durationS.toLong() % 60),
+            "Duration" to time(durationS),
+            "Not recorded" to time(missedS),
+            "Ended by itself" to endedBy.orEmpty(),
             "Distance" to "${shown(distanceKm, "km", 2)} (max ${shown(maxKmh, "km/h")})",
             "Frames" to "$frames (%.1f /s)".format(Locale.US, framesPerS),
             "Monitor windows" to windows.toString(),
             "Gaps > 100 ms" to "$gaps (longest $longestGapMs ms, $resets counter resets)",
             "Fault onsets" to perWheel(onsets),
         )
+        if (missedS < 1) out.removeAll { it.first == "Not recorded" }
+        if (endedBy == null) out.removeAll { it.first == "Ended by itself" }
         faults.forEachIndexed { n, f ->
-            out += "  Fault ${n + 1}" to "${WHEELS[f.wheel]} at ${time.format(Date(f.wallMs))}, " +
+            out += "  Fault ${n + 1}" to "${WHEELS[f.wheel]} at ${clock.format(Date(f.wallMs))}, " +
                 (f.speedKmh?.let { shown(it, "km/h") } ?: "speed unknown") +
                 (f.ratioBefore?.let { ", ratio before %.3f".format(Locale.US, it) } ?: "") +
                 (f.latchedS?.let { ", latched %.0f s".format(Locale.US, it) + if (f.afterClear == true) " until code clear" else " (resumed by itself)" } ?: ", still latched")
@@ -75,10 +88,20 @@ data class DriveReport(
         return out
     }
 
+    private fun time(s: Double) = "%d min %02d s".format(Locale.US, s.toLong() / 60, s.toLong() % 60)
+
     fun toText(): String = "Wheel speed report\n" + lines().joinToString("\n") { "${it.first}: ${it.second}" }
 
     /** One-line verdict for the top of the report. */
     fun verdict(): String {
+        val part = listOfNotNull(
+            endedBy?.let { "The recording ended by itself after ${time(durationS)}: $it" },
+            if (missedS >= 1) "${time(missedS)} not recorded" else null,
+        )
+        return (listOf(seen()) + part).joinToString(". ")
+    }
+
+    private fun seen(): String {
         val problems = mutableListOf<String>()
         WHEELS.indices.forEach { i ->
             val f = faults.filter { it.wheel == i }
@@ -153,6 +176,9 @@ class DriveReportBuilder(
     private var lowMs = 0L
     private var distanceM = 0.0
     private var maxKmh = 0.0
+    private var missedMs = 0L
+    private var fastM = 0.0
+    private var frontKmh: Double? = null // the last known
 
     fun onStep(s: SpeedStep, events: List<WheelEvent>, det: FaultDetector) {
         frames++
@@ -161,6 +187,14 @@ class DriveReportBuilder(
             val gap = s.tMs - lastT
             if (gap > 100) gaps++
             longestGap = max(longestGap, gap)
+            if (gap > PAUSE_MS) {
+                missedMs += gap
+                frontKmh = null
+            } else {
+                // The short pause between two windows counts: the ABS module holds a fault that begins in it.
+                s.speeds?.let { frontKmh = (it[FL] + it[FR]) / 2 }
+                frontKmh?.let { if (it >= FAST_KMH) fastM += it / 3.6 * gap / 1000 }
+            }
         }
         if (s.reset && frames > 1) resets++
         lastT = s.tMs
@@ -248,7 +282,17 @@ class DriveReportBuilder(
             distanceKm = distanceM / 1000,
             maxKmh = maxKmh,
             circumferenceM = calc.circumferenceM,
+            missedS = missedMs / 1000.0,
+            fastKm = fastM / 1000,
         )
+    }
+
+    private companion object {
+        /** Longer without a frame is time that was not recorded. Between two windows it is up to 0.3 s. */
+        const val PAUSE_MS = 600L
+
+        /** The faults on this car began at 100 km/h. */
+        const val FAST_KMH = 95.0
     }
 }
 

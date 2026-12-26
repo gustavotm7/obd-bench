@@ -45,7 +45,8 @@ data class WindowResult(
  * other commands can run in between. Per the Veepeak's quirks:
  * - always filter to one ID (ATCRA); unfiltered ATMA hits BUFFER FULL within a few frames;
  * - stop with a single character and no CR (see [ElmSession.AdapterLink.monitor]);
- * - if the adapter ends a window by itself (BUFFER FULL / STOPPED), the next window just restarts.
+ * - if the adapter ends a window by itself (BUFFER FULL / STOPPED), the next window just restarts;
+ * - now and then it answers ATMA with "?", as when a character was lost on the way: then it is sent again.
  */
 class CanMonitor(
     private val session: ElmSession,
@@ -64,7 +65,7 @@ class CanMonitor(
         session.exclusive {
             if (setupGeneration != session.generation || setupId != id) {
                 for (c in listOf("ATH1", "ATCAF0", "ATCRA$id")) {
-                    val r = exec(c)
+                    val r = set(c)
                     if (!r.isOk) throw IOException("Monitor setup failed: $c → ${r.text.ifEmpty { r.error?.text ?: "no reply" }}")
                 }
                 setupGeneration = session.generation
@@ -85,20 +86,28 @@ class CanMonitor(
                 }
             }
 
-            val ended = monitor(windowMs, stop, lines::feed)
-            lines.flush()
-            val bufferFull = other.any { it.contains("BUFFER FULL", ignoreCase = true) }
-            logger.log(
-                Source.ELM, name = "ATMA $id",
-                rawHex = if (other.isEmpty()) "" else other.joinToString(" | "),
-                value = frames.toString(), unit = "frames",
-            )
-            if (other.any { it == "?" }) throw IOException("Adapter rejected ATMA")
-            WindowResult(frames, ended, bufferFull, other)
+            for (n in 1..TRIES) {
+                other.clear()
+                val ended = monitor(windowMs, stop, lines::feed)
+                lines.flush()
+                logger.log(
+                    Source.ELM, name = "ATMA $id",
+                    rawHex = if (other.isEmpty()) "" else other.joinToString(" | "),
+                    value = frames.toString(), unit = "frames",
+                )
+                val rejected = frames == 0 && other.any { it == "?" }
+                if (!rejected) return@exclusive WindowResult(frames, ended, other.any { it.contains("BUFFER FULL", ignoreCase = true) }, other)
+            }
+            throw IOException("Adapter rejected ATMA")
         }
 
     /** Forget the filter setup, e.g. after the adapter was re-initialised. */
     fun invalidate() {
         setupGeneration = -1
+    }
+
+    private companion object {
+        /** How often ATMA is sent before the adapter counts as one that does not know it. */
+        const val TRIES = 3
     }
 }

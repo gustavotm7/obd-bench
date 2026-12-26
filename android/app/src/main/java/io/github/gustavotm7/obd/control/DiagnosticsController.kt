@@ -312,6 +312,7 @@ class DiagnosticsController(
         }
         val info = g.obd.vehicleInfo()
         _engine.update { it.copy(info = info) }
+        g.obd.checkSupply()
     }
 
     private suspend fun readModules(

@@ -1,5 +1,6 @@
 package io.github.gustavotm7.obd.workflows
 
+import io.github.gustavotm7.obd.obd.ObdService
 import kotlin.math.abs
 
 /** In display order, least important first: results are sorted most important first. */
@@ -16,7 +17,7 @@ fun List<Finding>.sorted(): List<Finding> = sortedByDescending { it.severity.ord
  * usual workshop rules for a 12 V lead-acid battery at about 20 °C.
  */
 object BatteryAnalysis {
-    fun evaluate(rest: Double?, crankMin: Double?, idle: Double?, loaded: Double?): List<Finding> {
+    fun evaluate(rest: Double?, crankMin: Double?, idle: Double?, loaded: Double?, supply: ObdService.Supply? = null): List<Finding> {
         val out = mutableListOf<Finding>()
         rest?.let {
             out += when {
@@ -53,7 +54,18 @@ object BatteryAnalysis {
             val all = rest != null && crankMin != null && idle != null && loaded != null
             out.add(0, Finding(Severity.OK, if (all) "Battery and charging are fine" else "No problem in what was measured"))
         }
-        out += Finding(Severity.INFO, "Measured at the OBD socket by the adapter", "Compare once with a multimeter on the battery posts: clone adapters can read 0.1–0.3 V off.")
+        out += when {
+            supply == null -> Finding(Severity.INFO, "Measured at the OBD socket by the adapter", "Compare once with a multimeter on the battery posts: cheap adapters can read up to 1 V off.")
+            supply.lacking > 0 -> Finding(
+                Severity.INFO, "The adapter reads ${f1(supply.lacking)} V too low: corrected",
+                "It says ${f1(supply.adapter)} V where the engine computer measures ${f1(supply.ecu)} V, and that cannot be more than the battery has.",
+            )
+            supply.adapter - supply.ecu > 0.5 -> Finding(
+                Severity.WARN, "The adapter and the engine computer differ by ${f1(supply.adapter - supply.ecu)} V",
+                "The adapter says ${f1(supply.adapter)} V, the computer ${f1(supply.ecu)} V. Measure at the battery posts: either the adapter reads too high, or the computer's supply has a bad connection.",
+            )
+            else -> Finding(Severity.INFO, "Measured at the OBD socket; the engine computer agrees", "Adapter ${f1(supply.adapter)} V, computer ${f1(supply.ecu)} V.")
+        }
         return out.sorted()
     }
 }

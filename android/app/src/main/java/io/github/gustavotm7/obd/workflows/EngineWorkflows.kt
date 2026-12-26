@@ -6,7 +6,7 @@ import io.github.gustavotm7.obd.util.differenceShown
 import io.github.gustavotm7.obd.util.shown
 import java.io.IOException
 
-/** Resting voltage, cranking dip, charging at idle and under load, from the adapter's voltage. */
+/** Resting voltage, cranking dip, charging at idle and under load, from the adapter's voltage, compared with the engine computer's. */
 class BatteryWorkflow(private val obd: ObdService) :
     Workflow("Battery and charging", listOf("Resting", "Cranking, lowest", "Charging at idle", "Charging with loads")) {
     private data class S(val volts: Double?, val rpm: Double?) {
@@ -28,7 +28,11 @@ class BatteryWorkflow(private val obd: ObdService) :
                 big = volts(s?.volts), secondary = "Skip", ask = Ask.ENGINE_OFF,
             )
         }
+        // The adapter against the engine computer: each time the voltage has settled.
+        var supply: ObdService.Supply? = null
+        suspend fun compare() { obd.checkSupply()?.let { supply = it } }
         if (off == End.SEEN) {
+            compare()
             rest = collect(5.0, ::sample, { !it.running && it.volts != null }) { s, p ->
                 StepView(0, "Engine off, ignition on", "Measuring the battery at rest.", big = volts(s?.volts), progress = p, secondary = "Skip", ask = Ask.ENGINE_OFF)
             }.mean()
@@ -42,7 +46,7 @@ class BatteryWorkflow(private val obd: ObdService) :
                         Severity.WARN, "The adapter lost its connection while cranking",
                         "Its supply dropped too low, or the car switches the socket off while cranking. Connect again and run the test with the engine running for the charging part.",
                     )
-                    return (out + BatteryAnalysis.evaluate(rest, crank, null, null)).sorted()
+                    return (out + BatteryAnalysis.evaluate(rest, crank, null, null, supply)).sorted()
                 }
                 if (low == null) out += Finding(Severity.WARN, "No cranking dip seen", "The engine was not cranked, or the adapter reads the voltage too slowly.")
             }
@@ -55,6 +59,7 @@ class BatteryWorkflow(private val obd: ObdService) :
             StepView(2, if (s == null || s.running) "Leave the engine idling" else "Start the engine", big = volts(s?.volts), secondary = "Skip", ask = Ask.IDLE)
         }
         if (on == End.SEEN) {
+            compare()
             idle = collect(8.0, ::sample, { it.running && it.volts != null }) { s, p ->
                 StepView(2, "Leave the engine idling", "Measuring the charging voltage.", big = volts(s?.volts), progress = p, ask = Ask.IDLE)
             }.mean()
@@ -66,12 +71,13 @@ class BatteryWorkflow(private val obd: ObdService) :
             StepView(3, "Switch on high beam, blower and rear defrost", big = volts(s?.volts), primary = "Loads are on", secondary = "Skip")
         }
         if (loads == End.PRIMARY) {
+            compare()
             loaded = collect(8.0, ::sample, { it.volts != null }) { s, p ->
                 StepView(3, "Leave the loads on", "Measuring.", big = volts(s?.volts), progress = p, ask = Ask.LOADS_ON)
             }.mean()
             result(3, volts(loaded))
         }
-        return (out + BatteryAnalysis.evaluate(rest, crank, idle, loaded)).sorted()
+        return (out + BatteryAnalysis.evaluate(rest, crank, idle, loaded, supply)).sorted()
     }
 
     /**

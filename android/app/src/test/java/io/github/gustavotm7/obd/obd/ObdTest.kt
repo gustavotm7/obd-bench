@@ -30,6 +30,36 @@ class ObdTest {
         assertNull(Pids.decode(0x99, listOf(1)))
     }
 
+    /** The real car: the adapter says 11.2 V, the engine computer 11.93 V. */
+    @Test fun voltageIsCorrectedByTheEngineComputer() = runBlocking {
+        val car = DemoTransport(responseDelayMs = 2).apply { demoVolts = 11.93; demoAdapterHigh = -0.73 }
+        val s = ElmSession(CoroutineScope(SupervisorJob() + Dispatchers.Default), SessionLogger(Files.createTempDirectory("v").toFile(), "x"))
+        s.connect(car, Vehicles.GenesisBK2)
+        val obd = ObdService(s, SessionLogger(Files.createTempDirectory("v").toFile(), "x"), Vehicles.GenesisBK2)
+        assertEquals("before the comparison", 11.2, obd.voltage()!!, 0.001)
+        assertEquals(11.93, obd.checkSupply()!!.volts, 0.001)
+        assertEquals(11.93, obd.voltage()!!, 0.001)
+        car.demoVolts = 14.2
+        assertEquals("and at another voltage", 14.2, obd.voltage()!!, 0.1)
+
+        // More than the engine computer sees is no proof that the adapter is wrong.
+        car.demoAdapterHigh = 0.6
+        val high = obd.checkSupply()!!
+        assertEquals(14.8, high.volts, 0.001)
+        assertEquals(0.0, high.lacking, 0.0)
+
+        // Agreement within what the adapter can show.
+        car.demoAdapterHigh = -0.1
+        assertEquals(0.0, obd.checkSupply()!!.lacking, 0.0)
+
+        // Another connection may be another adapter.
+        car.demoAdapterHigh = -0.73
+        obd.checkSupply()
+        s.connect(DemoTransport(responseDelayMs = 2).apply { demoVolts = 12.6 }, Vehicles.GenesisBK2)
+        assertEquals(12.6, obd.voltage()!!, 0.001)
+        s.disconnect()
+    }
+
     @Test fun supportedBitmap() {
         val s = Pids.supported(0, listOf(0xBE, 0x3F, 0xA8, 0x13))
         assertEquals(setOf(1, 3, 4, 5, 6, 7, 0x0B, 0x0C, 0x0D, 0x0E, 0x0F, 0x10, 0x11, 0x13, 0x15, 0x1C, 0x1F, 0x20), s)

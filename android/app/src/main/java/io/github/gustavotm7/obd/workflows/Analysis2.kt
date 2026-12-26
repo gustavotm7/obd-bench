@@ -176,20 +176,32 @@ internal val GAP_AND_BOLT: String
 
 /** Highway reproduction drive for a wheel speed sensor fault. */
 object WheelDriveAnalysis {
-    fun evaluate(onsetSpeeds: List<Double>, kmAbove95: Double, minutesDriven: Double, mechanicalProblems: List<String>): List<Finding> {
+    /**
+     * [onsetSpeeds]: one per fault, null where it is not known. [cameBack]: the sensor's code, cleared
+     * before the drive and stored again after it. [endedBy]: why the recording ended by itself.
+     */
+    fun evaluate(
+        onsetSpeeds: List<Double?>, kmAbove95: Double, minutesRecorded: Double, mechanicalProblems: List<String>,
+        missedMin: Double = 0.0, endedBy: String? = null, cameBack: String? = null,
+    ): List<Finding> {
         val out = mutableListOf<Finding>()
         val fast = shown(95.0, "km/h")
         mechanicalProblems.forEach { out += Finding(Severity.WARN, "Inspection: $it") }
         out += when {
             onsetSpeeds.isNotEmpty() -> Finding(
-                Severity.BAD, "RL fault reproduced at ${onsetSpeeds.joinToString { numberShown(it, "km/h") }} ${unitShown("km/h")}",
+                Severity.BAD, "RL fault reproduced at ${onsetSpeeds.joinToString { v -> v?.let { numberShown(it, "km/h") } ?: "?" }} ${unitShown("km/h")}",
                 "C1207 (range/performance) with the signal cutting out at speed points to the sensor/tone-ring gap or the sensor itself " +
                     "($GAP_AND_BOLT), a cracked tone ring, or wheel-bearing play.",
+            )
+            cameBack != null -> Finding(
+                Severity.BAD, "The fault came back: $cameBack is stored again", "The recording did not see when. The ABS module itself found the signal bad during this drive.",
             )
             kmAbove95 >= 20 -> Finding(Severity.OK, "No fault in ${shown(kmAbove95, "km", 1)} above $fast", "The faults so far appeared within that distance; this looks fixed.")
             else -> Finding(Severity.WARN, "No fault, but only ${shown(kmAbove95, "km", 1)} above $fast", "Drive at least ${shown(20.0, "km", 1)} above $fast before calling it fixed.")
         }
-        out += Finding(Severity.INFO, "${f0(minutesDriven)} min recorded")
+        if (endedBy != null) out += Finding(Severity.WARN, "The recording ended by itself", "$endedBy. What came after it was not recorded.")
+        if (missedMin >= 0.5) out += Finding(Severity.WARN, "${f0(missedMin)} min in between not recorded", "The adapter or the connection failed for that long.")
+        out += Finding(Severity.INFO, "${f0(minutesRecorded)} min recorded")
         return out.sorted()
     }
 }

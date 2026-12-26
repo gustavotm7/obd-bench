@@ -3,6 +3,7 @@ package io.github.gustavotm7.obd.transport
 import io.github.gustavotm7.obd.log.RecordedFrame
 import io.github.gustavotm7.obd.support.CarRecord
 import java.io.IOException
+import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -129,6 +130,9 @@ class DemoTransport(
     /** What the person in the demo car does to it: engine off, revs held … Live values as raw bytes, by PID; and the battery. */
     @Volatile var demoPids: Map<Int, List<Int>> = emptyMap()
     @Volatile var demoVolts: Double? = null
+
+    /** Tests: the adapter shows this much more than there is, or less if it is below 0. */
+    @Volatile var demoAdapterHigh = 0.0
 
     /** The demo ESC's brake switch and steering angle in degrees, for tests of the value finder. */
     @Volatile var demoBrake = false
@@ -298,7 +302,7 @@ class DemoTransport(
             a == "Z" || a == "WS" -> { defaults(); "${eol()}${eol()}ELM327 v1.5${eol()}${eol()}>" }
             a == "I" -> reply("ELM327 v1.5")
             a == "@1" -> reply("OBDII to RS232 Interpreter")
-            a == "RV" -> reply("%.1fV".format(java.util.Locale.US, demoVolts ?: 12.4))
+            a == "RV" -> reply("%.1fV".format(java.util.Locale.US, (demoVolts ?: 12.4) + demoAdapterHigh))
             a == "DP" -> reply((if (auto) "AUTO, " else "") + when (protocol) { "1" -> "SAE J1850 PWM"; "2" -> "SAE J1850 VPW"; "4", "5" -> "ISO 14230-4 (KWP)"; "8" -> "ISO 15765-4 (CAN 11/250)"; "9" -> "ISO 15765-4 (CAN 29/250)"; "6" -> "ISO 15765-4 (CAN 11/500)"; "7" -> "ISO 15765-4 (CAN 29/500)"; "3" -> "ISO 9141-2"; else -> "AUTO" })
             a == "DPN" -> reply(when (protocol) { "0" -> "A0"; else -> (if (auto) "A" else "") + protocol })
             a.startsWith("CP") && a.length == 4 -> { priority = a.substring(2); ok() }
@@ -621,7 +625,7 @@ class DemoTransport(
         0x10 -> listOf(0x01, 0x36)           // air flow 3.1 g/s
         0x11 -> listOf(0x26)                 // throttle 15 %
         0x33 -> listOf(0x65)                 // baro 101 kPa
-        0x42 -> listOf(0x30, 0x70)           // 12.4 V
+        0x42 -> ((demoVolts ?: 12.4) * 1000).roundToInt().let { listOf(it shr 8, it and 0xFF) }
         else -> null
     }
 

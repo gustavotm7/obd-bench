@@ -145,6 +145,9 @@ object DtcDescriptions {
             "C1206" to "RL wheel speed sensor: open or short circuit (wiring or sensor circuit broken)",
             "C1207" to "RL wheel speed sensor: range/performance (circuit intact, signal implausible)",
             "C1513" to "Brake light switch",
+            // B1102 was read on the BK2; the meaning of both is from Hyundai documents filed with NHTSA.
+            "B1101" to "Airbag module: supply voltage too high",
+            "B1102" to "Airbag module: supply voltage too low",
         ),
     )
 

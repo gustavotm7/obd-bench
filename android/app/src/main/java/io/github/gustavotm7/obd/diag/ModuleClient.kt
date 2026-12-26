@@ -12,6 +12,7 @@ import io.github.gustavotm7.obd.obd.ObdService
 import io.github.gustavotm7.obd.safety.CommandGuard
 import io.github.gustavotm7.obd.safety.GuardDecision
 import io.github.gustavotm7.obd.vehicles.VehicleProfile
+import io.github.gustavotm7.obd.vin.Vin
 import java.io.IOException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
@@ -197,18 +198,29 @@ class ModuleClient(
     private suspend fun Turn.identifyHere(req: String, known: String?): Pair<String?, List<Ident>> {
         val out = mutableListOf<Ident>()
         var protocol: String? = null
-        suspend fun ask(service: String, ids: List<Pair<String, String>>, positive: Int, echo: Int) {
+        suspend fun ask(service: String, ids: List<Pair<String, String>>, positive: Int) {
             for ((cmd, label) in ids) {
                 val m = message(cmd).first ?: continue
-                if (m.size > echo && m[0] == positive) {
+                if (m.firstOrNull() != positive) continue
+                val id = cmd.split(' ').drop(1).map { it.toInt(16) }
+                if (m.size > 1 + id.size && m.subList(1, 1 + id.size) == id) {
                     protocol = service
-                    out += Ident(label, cmd, text(m.drop(echo)))
+                    val said = text(m.drop(1 + id.size))
+                    // Some modules give one text for everything. It is told once, and is no VIN.
+                    if (out.none { it.text == said } && (label != "VIN" || Vin.isValidFormat(said))) out += Ident(label, cmd, said)
+                } else if (service == "KWP" && m.size > 4 && m.drop(1).all { it in 0x20..0x7E || it == 0 }) {
+                    // The BK2's climate unit has one text for every question, and does not say which one it answers.
+                    protocol = service
+                    val said = text(m.drop(1))
+                    val part = PART_NUMBER.find(said)?.value
+                    out += Ident(if (part != null) "Part number" else "Identification", cmd, part ?: said)
+                    break
                 }
             }
         }
-        if (known != "UDS") ask("KWP", KWP_IDS, 0x5A, 2)
-        if (out.isEmpty()) ask("UDS", UDS_IDS, 0x62, 3)
-        if (out.isEmpty() && known == "UDS") ask("KWP", KWP_IDS, 0x5A, 2)
+        if (known != "UDS") ask("KWP", KWP_IDS, 0x5A)
+        if (out.isEmpty()) ask("UDS", UDS_IDS, 0x62)
+        if (out.isEmpty() && known == "UDS") ask("KWP", KWP_IDS, 0x5A)
         logger.log(Source.DIAG, id = req, name = "identify", rawHex = out.joinToString(" | ") { "${it.label}: ${it.text}" }, value = protocol ?: "")
         return protocol to out
     }
@@ -233,7 +245,7 @@ class ModuleClient(
                 val codes = if (service == "KWP") Dtc.parseKwp(msg ?: emptyList()) else Dtc.parseUds(msg ?: emptyList())
                 if (codes != null) return DiagResult(true, codes, service, if (codes.isEmpty()) "No codes stored" else "${codes.size} code(s)", raw)
                 refusals[service] = describe(msg, text)
-                refused = refused || msg?.firstOrNull() == 0x7F
+                refused = refused || msg?.firstOrNull() == 0x7F || repeats(msg)
             }
             if (refused) break
         }
@@ -267,7 +279,11 @@ class ModuleClient(
         return result
     }
 
+    /** The question itself came back. A real answer begins with another number (58, 59, 54). */
+    private fun repeats(msg: List<Int>?) = msg?.firstOrNull() in setOf(0x14, 0x18, 0x19)
+
     private fun describe(msg: List<Int>?, text: String): String = when {
+        repeats(msg) -> "only repeats the question"
         msg != null && msg.firstOrNull() == 0x7F && msg.size >= 3 -> when (msg[2]) {
             // A security gateway (many 2018+ cars) or a module that needs unlocking says no.
             0x33 -> "refused: security access denied (gateway or locked module)"
@@ -291,6 +307,9 @@ class ModuleClient(
          */
         fun addressing(req: String, resp: String): List<String> =
             ObdService.requestHeader(req) + "ATCRA$resp"
+
+        /** Hyundai and Kia: 97250-2MFJ1. */
+        private val PART_NUMBER = Regex("[0-9]{5}-[0-9A-Z]{5}")
 
         /** KWP2000 readEcuIdentification options (Hyundai answers a subset). */
         val KWP_IDS = listOf(

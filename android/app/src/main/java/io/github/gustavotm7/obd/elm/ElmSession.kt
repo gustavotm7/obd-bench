@@ -303,6 +303,7 @@ class ElmSession(
                 if (ENDED_BY_ITSELF.containsMatchIn(text)) exec("ATE0")
                 return
             }
+            outOfStep = true // whatever it still prints must not be taken for the next reply
             throw IOException("Adapter did not stop monitoring")
         }
     }

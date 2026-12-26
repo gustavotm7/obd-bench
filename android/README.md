@@ -154,6 +154,29 @@ app/src/main/java/io/github/gustavotm7/obd/
 
 ## Changelog
 
+### What the first test in the car since build 38 showed
+
+Build 62 on the Genesis Coupe, 2026-12-26: it connected in 3 seconds, knew the car, and read the engine, ABS and
+airbag codes. Its log also showed three faults of the app:
+
+- **A recording goes on when the adapter stumbles.** After 59 seconds the Veepeak answered one `ATMA` with "?",
+  and the wheel monitor ended, unnoticed. Now it asks again at once, sets the adapter up again if that does not
+  help, and connects again if the link is lost (for up to 5 minutes; no scan gets in between). What was not
+  recorded is in the report ("Not recorded"). If a recording does end by itself, the report says why, and with the
+  screen off a notification does.
+- **The wheel sensor test counts only what was recorded.** It used to go on after the monitor had stopped, and
+  counted kilometres at the last speed it had seen: after 20 of them it would have called the sensor fixed. It also
+  looks at the ABS after the drive: a C1206 or C1207 that is back counts as a fault, even if the recording did not
+  catch the moment, and codes that could not be read are not "none". The test now goes on with the screen off.
+- **Battery voltage:** the adapter showed 11.2 V where the engine computer measured 11.93 V. A computer cannot see
+  more than the battery has, so the app adds what the adapter lacks (compared three times, after connecting and in
+  each part of the battery test). The other way round it only reports the difference: that can also be a bad
+  connection at the computer.
+- **Climate unit (7B3):** it answers every identification request with one and the same text, without saying which
+  one it answers. That text was shown as part number, versions and VIN. Now it is a part number, once. A VIN is
+  shown only if it is one. And it sends a request for codes back unchanged: the app says so, and does not ask twice.
+- Names for the airbag codes B1101 and B1102 (supply voltage too high, too low).
+
 ### The release build runs on a real Android
 
 Nothing in the app has changed here.

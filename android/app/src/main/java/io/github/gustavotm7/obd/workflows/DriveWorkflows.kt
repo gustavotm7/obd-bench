@@ -5,11 +5,11 @@ import io.github.gustavotm7.obd.obd.Power
 import io.github.gustavotm7.obd.util.rangeShown
 import io.github.gustavotm7.obd.util.shown
 import io.github.gustavotm7.obd.vehicles.VehicleProfile
-import io.github.gustavotm7.obd.wheels.FL
-import io.github.gustavotm7.obd.wheels.FR
 import io.github.gustavotm7.obd.wheels.RL
 import io.github.gustavotm7.obd.wheels.RR
 import io.github.gustavotm7.obd.wheels.WheelMonitor
+import io.github.gustavotm7.obd.wheels.WheelState
+import java.io.IOException
 import java.util.Locale
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -114,31 +114,28 @@ class WheelSensorWorkflow(private val wheels: WheelMonitor, private val abs: Abs
                 )
             }.also { codes.cancel() }
         }
+        var cleared = false
         val problems = ticked.sorted().map { CHECKS[it].title }
         result(0, if (problems.isEmpty()) "nothing found" else "${problems.size} found")
         if (choice == End.PRIMARY) {
             show(StepView(1, "Clearing the ABS codes"))
-            if (abs.clear()) wheels.codesCleared()
+            cleared = abs.clear()
+            if (cleared) wheels.codesCleared()
         }
 
         val startedHere = !wheels.isRunning
-        // A run started here begins with an empty report; a run already going keeps its faults.
-        val onsetsAtStart = if (startedHere) 0 else wheels.state.value.report?.faults?.size ?: 0
+        // A run started here begins with an empty report; a run already going keeps its own.
+        val before = if (startedHere) null else wheels.state.value.report
+        val onsetsAtStart = before?.faults?.size ?: 0
+        // Only what was recorded counts: a monitor that has stopped sees no fault either.
+        fun km95(st: WheelState) = (st.report?.fastKm ?: 0.0) - (before?.fastKm ?: 0.0)
         wheels.start()
-        var km95 = 0.0
-        val t0 = System.nanoTime()
-        var last = t0
+        if (!wheels.isRunning) throw IOException(wheels.state.value.error ?: "The wheel monitor did not start")
         try {
             await(
-                sample = {
-                    val st = wheels.state.value
-                    val now = System.nanoTime()
-                    val front = st.speeds?.let { (it[FL] + it[FR]) / 2 }
-                    if (front != null && front >= 95) km95 += front / 3600 * ((now - last) / 1e9)
-                    last = now
-                    st
-                },
-                maxS = 2 * 60 * 60.0, everyMs = (500 * timeScale).toLong().coerceAtLeast(20), seen = { (it.report?.faults?.size ?: 0) > onsetsAtStart },
+                sample = { wheels.state.value },
+                maxS = 2 * 60 * 60.0, everyMs = (500 * timeScale).toLong().coerceAtLeast(20),
+                seen = { (it.report?.faults?.size ?: 0) > onsetsAtStart || !wheels.isRunning },
             ) { st ->
                 val sp = st?.speeds
                 StepView(
@@ -146,7 +143,7 @@ class WheelSensorWorkflow(private val wheels: WheelMonitor, private val abs: Abs
                     readouts = listOf(
                         Readout("Rear right", shown(sp?.get(RR), "km/h", 1)),
                         Readout("Left / right", if (sp != null && sp[RR] > 1) "%.3f".format(Locale.US, sp[RL] / sp[RR]) else "–"),
-                        Readout("Above ${shown(95.0, "km/h")}", shown(km95, "km", 1)),
+                        Readout("Above ${shown(95.0, "km/h")}", shown(st?.let(::km95) ?: 0.0, "km", 1)),
                         Readout("Monitor", st?.status ?: "starting"),
                     ),
                     secondary = "Finish", ask = Ask.DRIVE,
@@ -156,13 +153,25 @@ class WheelSensorWorkflow(private val wheels: WheelMonitor, private val abs: Abs
             if (startedHere) wheels.stop()
         }
         if (startedHere) while (wheels.isRunning) delay(100)
-        val faults = wheels.state.value.report?.faults.orEmpty().drop(onsetsAtStart)
-        val out = WheelDriveAnalysis.evaluate(faults.mapNotNull { it.speedKmh }, km95, (System.nanoTime() - t0) / 6e10, problems).toMutableList()
-        abs.read()?.forEach { (code, tags) -> out += Finding(Severity.WARN, "ABS code $code", tags) }
+        val end = wheels.state.value
+        val faults = end.report?.faults.orEmpty().drop(onsetsAtStart)
+        val codes = abs.read()
+        val cameBack = codes?.map { it.first }?.firstOrNull { cleared && it in SENSOR_CODES }
+        val out = WheelDriveAnalysis.evaluate(
+            faults.map { it.speedKmh }, km95(end), ((end.report?.recordedS ?: 0.0) - (before?.recordedS ?: 0.0)) / 60, problems,
+            missedMin = ((end.report?.missedS ?: 0.0) - (before?.missedS ?: 0.0)) / 60,
+            endedBy = if (wheels.isRunning) null else end.error,
+            cameBack = cameBack,
+        ).toMutableList()
+        codes?.filter { it.first != cameBack || faults.isNotEmpty() }?.forEach { (code, tags) -> out += Finding(Severity.WARN, "ABS code $code", tags) }
+        if (codes == null) out += Finding(Severity.WARN, "ABS codes not read after the drive", "Read them on the car page: a fault leaves its code there.")
         return out.sorted()
     }
 
     private companion object {
+        /** What the Genesis' ABS stores about the rear left sensor: open or short circuit, and an implausible signal. */
+        val SENSOR_CODES = setOf("C1206", "C1207")
+
         val CHECKS get() = listOf(
             Check("Wiring and connector", "Seated and clean, no corrosion; harness along the strut not chafed or pinched."),
             Check("Air gap and bolt", "Sensor flat, mounting face clean; $GAP_AND_BOLT."),

@@ -23,9 +23,11 @@ import io.github.gustavotm7.obd.obd.CustomPid
 import io.github.gustavotm7.obd.obd.CustomPids
 import io.github.gustavotm7.obd.obd.LinkTuning
 import io.github.gustavotm7.obd.obd.ObdService
+import io.github.gustavotm7.obd.service.WheelService
 import io.github.gustavotm7.obd.support.Support
 import io.github.gustavotm7.obd.transport.Transport
 import io.github.gustavotm7.obd.util.Units
+import io.github.gustavotm7.obd.util.text
 import io.github.gustavotm7.obd.vehicles.SignalMapping
 import io.github.gustavotm7.obd.vehicles.VehicleProfile
 import io.github.gustavotm7.obd.vehicles.Vehicles
@@ -89,7 +91,13 @@ class AppGraph(app: Application) {
             wheels.setCircumference(v)
         }
 
-    val wheels = WheelMonitor(scope, session, logger, profile, circumferenceM, restore = { obd.restoreCommands() })
+    val wheels = WheelMonitor(
+        scope, session, logger, profile, circumferenceM,
+        restore = { obd.restoreCommands() },
+        reconnect = { controllers.connection.again() },
+        // Not allowed from the background; then it runs as long as the app is open.
+        onStart = { runCatching { WheelService.start(app) }.onFailure { logger.log(Source.SYS, name = "foreground_service_failed", rawHex = it.text) } },
+    )
     val obd: ObdService = ObdService(
         session, logger, Vehicles.AnyCar,
         initialTuning = savedTuning(),
