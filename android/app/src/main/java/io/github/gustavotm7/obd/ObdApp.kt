@@ -10,6 +10,7 @@ import androidx.compose.runtime.setValue
 import io.github.gustavotm7.obd.bt.BluetoothScanner
 import io.github.gustavotm7.obd.can.CanExplorer
 import io.github.gustavotm7.obd.control.AppControllers
+import io.github.gustavotm7.obd.control.PrefToggle
 import io.github.gustavotm7.obd.diag.ClearedCodes
 import io.github.gustavotm7.obd.diag.DtcDescriptions
 import io.github.gustavotm7.obd.diag.ModuleScanner
@@ -50,6 +51,9 @@ class AppGraph(app: Application) {
         val saved = Units.entries.firstOrNull { it.name == prefs.getString("units", null) }
         saveUnits(saved ?: if (prefs.all.isEmpty()) Units.of(country(app)) else Units.METRIC)
     }
+
+    /** Files and texts that are shared contain the VIN. Off unless the user wants it. */
+    val shareVin = PrefToggle(prefs, "share_vin", false)
 
     fun saveUnits(u: Units) {
         Units.current = u
@@ -95,6 +99,7 @@ class AppGraph(app: Application) {
         scope, session, logger, profile, circumferenceM,
         restore = { obd.restoreCommands() },
         reconnect = { controllers.connection.again() },
+        carSpeed = { obd.readLive(listOf(0x0D))[0x0D]?.value },
         // Not allowed from the background; then it runs as long as the app is open.
         onStart = { runCatching { WheelService.start(app) }.onFailure { logger.log(Source.SYS, name = "foreground_service_failed", rawHex = it.text) } },
     )

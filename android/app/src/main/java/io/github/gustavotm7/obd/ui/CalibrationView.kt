@@ -36,6 +36,7 @@ import io.github.gustavotm7.obd.util.shown
 import io.github.gustavotm7.obd.util.unitShown
 import io.github.gustavotm7.obd.util.valueTyped
 import io.github.gustavotm7.obd.wheels.Calibration
+import io.github.gustavotm7.obd.wheels.ObdCalibration
 import io.github.gustavotm7.obd.wheels.WheelState
 import java.util.Locale
 import kotlin.math.abs
@@ -43,8 +44,8 @@ import kotlinx.coroutines.delay
 
 /**
  * Tyre circumference calibration. Uses the front wheels (not driven, so no slip) averaged over
- * 2 s. Three ways: type the circumference, compare with a speed you read (GPS app or
- * speedometer), or compare with this phone's GPS while driving steadily.
+ * 2 s. Four ways: compare with the car's own speed, with this phone's GPS while driving steadily, with a
+ * speed you read (GPS app or speedometer), or type the circumference.
  */
 @Composable
 fun CalibrationView(vm: MainViewModel, st: WheelState, onBack: () -> Unit) {
@@ -74,6 +75,7 @@ fun CalibrationView(vm: MainViewModel, st: WheelState, onBack: () -> Unit) {
             message?.let { Spacer(Modifier.height(6.dp)); Text(it, color = Palette.warn) }
         }
 
+        CarSpeedCard(vm, st) { e -> apply(e.circumferenceM, "the car's own speed" + if (e.provisional) ", provisional" else "") }
         ReferenceSpeedCard(st) { ref, held -> apply(Calibration.newCircumference(st.circumferenceM, held, ref), "reference speed") }
         GpsCard(vm, st) { gpsAvg, wheelAvg -> apply(Calibration.newCircumference(st.circumferenceM, wheelAvg, gpsAvg), "phone GPS") }
 
@@ -94,6 +96,26 @@ fun CalibrationView(vm: MainViewModel, st: WheelState, onBack: () -> Unit) {
             }
         }
         Spacer(Modifier.height(12.dp))
+    }
+}
+
+/** The car's speed over OBD, read while the wheels are recorded. */
+@Composable
+private fun CarSpeedCard(vm: MainViewModel, st: WheelState, onApply: (ObdCalibration.Estimate) -> Unit) {
+    SectionCard {
+        Label("Compare with the car's own speed")
+        Text("Drive steadily above ${shown(30.0, "km/h")}, then at two other speeds. It needs three to be sure: the car tells whole ${unitShown("km/h")} only.", color = Palette.muted)
+        Spacer(Modifier.height(8.dp))
+        if (st.calibrating) {
+            Text("Car ${numberShown(st.carKmh, "km/h")}  ·  wheels ${shown(st.frontKmh2s, "km/h", 1)}", style = MaterialTheme.typography.titleMedium)
+        }
+        st.calibration?.let { e ->
+            Text("%.3f m from %d speed(s), %d readings".format(Locale.US, e.circumferenceM, e.speeds, e.samples) + if (e.provisional) " · provisional" else " · they agree", color = if (e.provisional) Palette.warn else Palette.ok)
+            Spacer(Modifier.height(8.dp))
+            BigButton("Apply %.3f m".format(Locale.US, e.circumferenceM), { onApply(e) })
+        }
+        Spacer(Modifier.height(8.dp))
+        BigOutlinedButton(if (st.calibrating) "Stop reading" else "Read the car's speed", { vm.wheels.calibrate(!st.calibrating) }, enabled = st.running)
     }
 }
 

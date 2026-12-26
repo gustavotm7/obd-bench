@@ -10,7 +10,7 @@ import io.github.gustavotm7.obd.bt.FoundDevice
 import io.github.gustavotm7.obd.elm.SessionState
 import io.github.gustavotm7.obd.log.LogReader
 import io.github.gustavotm7.obd.support.CarRecord
-import io.github.gustavotm7.obd.log.RecordedFrame
+import io.github.gustavotm7.obd.log.RecordedDrive
 import io.github.gustavotm7.obd.log.Source
 import io.github.gustavotm7.obd.transport.BleTransport
 import io.github.gustavotm7.obd.transport.ClassicTransport
@@ -174,13 +174,13 @@ class ConnectionController(private val g: AppGraph, private val app: Application
 
     /** Replays a recording bundled from /testdata. */
     fun replayBundled(asset: String, label: String) = replay {
-        label to frames(runCatching { app.assets.open(asset).use { it.readBytes().toString(Charsets.UTF_8) } }.getOrDefault(""))
+        drive(label, runCatching { app.assets.open(asset).use { it.readBytes().toString(Charsets.UTF_8) } }.getOrDefault(""))
     }
 
-    private fun replay(read: () -> Pair<String, List<RecordedFrame>>) {
+    private fun replay(read: () -> RecordedDrive) {
         stopScan()
         g.scope.launch {
-            val (name, raw) = read()
+            val (name, raw, _) = read()
             if (raw.isEmpty()) {
                 _replayError.value = "No $frameId frames found in $name"
                 return@launch
@@ -193,23 +193,23 @@ class ConnectionController(private val g: AppGraph, private val app: Application
     }
 
     private val frameId get() = g.profile.wheels?.canId ?: "4B1"
-    private fun frames(text: String) = LogReader.readFrames(text, frameId)
+    private fun drive(name: String, text: String) = RecordedDrive(name, LogReader.readFrames(text, frameId), g.profile.absRequestId?.let { LogReader.readClears(text, it) }.orEmpty())
 
     private fun sessionText(f: File): String {
         g.logger.flush()
         return f.readText()
     }
 
-    fun readLog(f: File): Pair<String, List<RecordedFrame>> = f.name to frames(sessionText(f))
+    fun readLog(f: File): RecordedDrive = drive(f.name, sessionText(f))
 
     /** File name and wheel frames of a log picked in the system file picker. */
-    fun readLog(uri: Uri): Pair<String, List<RecordedFrame>> {
+    fun readLog(uri: Uri): RecordedDrive {
         val name = runCatching {
             app.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
                 if (it.moveToFirst()) it.getString(0) else null
             }
         }.getOrNull() ?: uri.lastPathSegment ?: "log"
-        return name to frames(readText(uri))
+        return drive(name, readText(uri))
     }
 
     // ---------------------------------------------------------------- last adapter

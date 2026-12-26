@@ -4,7 +4,7 @@ This is the list for one visit to the car, most important first. Stop whenever y
 "As before" means as in the build you used last.
 
 **Seen on 2026-12-26 with build 62:** lines 1 and 3 are right (connected in 3 seconds, engine, ABS and airbag codes
-read), and the wheel speeds work at walking pace. Not tried yet: the report, the engine running, a drive.
+read), and the wheels count when turned by hand. Not tried yet: the report, the engine running, a drive.
 
 **Before you start:** install the latest build over the old one from
 [the download page](https://github.com/gustavotm7/obd-bench/releases/tag/android-debug). The version is at the
@@ -35,17 +35,25 @@ bottom of the connection page (button at the top right).
 | 9 | **Tools → Wheel speeds** | Four similar speeds, near the speedometer; no fault unless there is one |
 | 10 | Stop, look at the drive report | Top speed close to what you drove |
 
-## The rear left sensor (a highway drive, a passenger holds the phone)
+## The rear left ring (a passenger holds the phone)
 
-Only with a build after 62: that one could stop recording without a word.
+Only with a build after 62: that one could stop recording without a word, and took the speed from the arrival of the
+frames.
+
+**In town first:** 2 km above 45 km/h are enough to see whether RL's signal repeats with every turn of the wheel
+(report, "Once per turn"). Until now it does in every log: RL 0.35 pulses, RR 0.02 to 0.04. After the axle change it should
+be gone. Send that log as well: it will be the healthy reference.
+
+**Then the highway:**
 
 | # | Do | Right if |
 |---|---|---|
 | 11 | **Tools → Wheel sensor → Clear codes, drive** | RL and RR count together, "Above 95 km/h" goes up |
-| 12 | Drive at 100–120 km/h where legal, at least 20 km | It ends by itself at the first fault, with the speed; or tap Finish: "No fault in 20 km" |
+| 12 | Drive at 100–120 km/h where legal, at least 20 km | It ends by itself at the first fault, with speed, distance and wheel turns since the clear; or tap Finish: "this looks fixed" only after 20 km above 95 km/h, with left like right and no C1207 |
 | 13 | Look at the result | No line "The recording ended by itself", and little or nothing "not recorded" |
 
-Do it before the new sensor goes in and after: the same road, the same speeds.
+Do it before and after the repair, on the same road. **Tools → Log → Analyse**, then **Compare with another log**, puts the
+two side by side.
 
 ## Then send
 

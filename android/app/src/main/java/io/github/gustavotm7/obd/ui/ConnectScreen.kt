@@ -313,9 +313,11 @@ private fun VehicleCard(vm: MainViewModel) {
 private fun WorkflowCard(vm: MainViewModel) {
     val auto by vm.connection.autoConnect.on.collectAsStateWithLifecycle()
     val scan by vm.diag.autoScan.on.collectAsStateWithLifecycle()
+    val withVin by vm.shareVin.on.collectAsStateWithLifecycle()
     SectionCard {
         SwitchRow("Connect when the app starts", auto) { vm.connection.autoConnect.set(it) }
         SwitchRow("Scan when connected", scan) { vm.diag.autoScan.set(it) }
+        SwitchRow("Share files and reports with the VIN", withVin) { vm.shareVin.set(it) }
         Row(Modifier.fillMaxWidth().heightIn(min = 40.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("Units", Modifier.weight(1f))
             Text(Units.current.says, style = MaterialTheme.typography.bodySmall, color = Palette.muted)

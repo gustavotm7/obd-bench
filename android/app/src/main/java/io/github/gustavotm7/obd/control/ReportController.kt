@@ -132,14 +132,14 @@ class ReportController(
         return ReportInput(
             createdMs = System.currentTimeMillis(), profileName = g.profile.displayName, data = d, appVersion = BuildConfig.VERSION_NAME,
             protocol = diag.detectedProtocol() ?: adapter?.protocol, adapter = adapter?.let { "${it.version} · ${it.transport}" },
-            recalls = vinLookup.recallsFor(d.vinEcu), simulated = adapter?.simulated == true,
+            recalls = vinLookup.recallsFor(d.vinEcu), simulated = adapter?.simulated == true, hideVin = !g.shareVin.on.value,
         )
     }
 
     /** Writes the report as a PDF in the app's cache (shared through the file provider). Null if that failed, which [state] says. */
     suspend fun writePdf(): File? = withContext(Dispatchers.IO) {
         val r = report()
-        val car = (r.data.vinEcu ?: g.profile.id).filter { it.isLetterOrDigit() }
+        val car = (r.data.vinEcu?.takeIf { !r.hideVin } ?: g.profile.id).filter { it.isLetterOrDigit() }
         try {
             PdfReport.write(context, r, File(File(context.cacheDir, "reports"), "OBDBench_${car}_${fileStamp(r.createdMs)}.pdf"))
         } catch (e: IOException) {

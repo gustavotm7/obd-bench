@@ -1,5 +1,8 @@
 package io.github.gustavotm7.obd.workflows
 
+import io.github.gustavotm7.obd.wheels.FaultSummary
+import io.github.gustavotm7.obd.wheels.RL
+import io.github.gustavotm7.obd.wheels.Since
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -54,10 +57,35 @@ class Analysis2Test {
         assertEquals("No full-throttle pull recorded", top(PullAnalysis.evaluate(pull(0.79, false).map { it.copy(tps = 20.0) })).title)
     }
 
+    private fun fault(kmh: Double?, turns: Double = 318.0) = FaultSummary(RL, 0, kmh, 1.0, null, null, Since(true, 21.0, turns, 0.0, turns * 2 / 1000))
+    private val fixed = WheelDrive(emptyList(), 35.0, 1500.0, rlRr = 1.0, cleared = true, codes = emptyList())
+
     @Test fun wheelDrive() {
-        assertTrue(top(WheelDriveAnalysis.evaluate(listOf(104.0), 12.0, 20.0, emptyList())).title == "RL fault reproduced at 104 km/h")
-        assertTrue(top(WheelDriveAnalysis.evaluate(emptyList(), 35.0, 25.0, emptyList())).title.startsWith("No fault in 35.0 km"))
-        assertEquals(Severity.WARN, top(WheelDriveAnalysis.evaluate(emptyList(), 5.0, 5.0, emptyList())).severity)
+        val f = WheelDriveAnalysis.evaluate(WheelDrive(listOf(fault(104.0)), 12.0, 45.0, cleared = true, codes = listOf("C1207" to "Status F8")))
+        assertEquals("RL fault reproduced at 104 km/h", f.first().title)
+        assertTrue(f.first().detail, "318 wheel turns since the clear" in f.first().detail && "suspect the tone ring" in f.first().detail && "49600-2M400" in f.first().detail)
+        assertTrue("the byte as it is", f.any { it.title == "ABS code C1207" && it.detail == "Status F8" })
+        assertTrue("seconds for a short one", f.any { it.title == "45 s recorded" })
+        // It also failed at 69 km/h: any speed counts.
+        assertEquals("RL fault reproduced at 69 km/h", WheelDriveAnalysis.evaluate(WheelDrive(listOf(fault(69.0)), 0.0, 30.0)).first().title)
+        assertEquals("RL fault reproduced at ? km/h", WheelDriveAnalysis.evaluate(WheelDrive(listOf(fault(null)), 0.0, 30.0)).first().title)
+    }
+
+    /** Fixed needs all of it: far enough and fast enough, left like right, codes cleared before and none after. */
+    @Test fun whenItIsFixed() {
+        fun first(d: WheelDrive) = WheelDriveAnalysis.evaluate(d).first()
+        assertEquals("No fault in 35.0 km above 95 km/h: this looks fixed", first(fixed).title)
+        fun but(fastKm: Double = 35.0, rlRr: Double? = 1.0, cleared: Boolean = true, codes: List<Pair<String, String>>? = emptyList(), rhythm: String? = null) =
+            first(WheelDrive(emptyList(), fastKm, 3600.0, rlRr = rlRr, cleared = cleared, codes = codes, rhythm = rhythm))
+        assertEquals("an hour of town is no proof", "Only 3.0 km above 95 km/h (needs 20 km).", but(fastKm = 3.0).detail)
+        assertEquals("Left / right is 0.970 on straights (needs 0.99 to 1.01).", but(rlRr = 0.97).detail)
+        assertEquals("Not enough straight road to compare left and right.", but(rlRr = null).detail)
+        assertEquals("The codes were not cleared before.", but(cleared = false).detail)
+        assertEquals("The ABS codes could not be read.", but(codes = null).detail)
+        for (d in listOf(but(fastKm = 3.0), but(rlRr = 0.97), but(rlRr = null), but(cleared = false), but(codes = null))) assertEquals(Severity.WARN to "No fault, but not proven fixed", d.severity to d.title)
+        assertEquals("The fault came back: C1207 is stored again", but(codes = listOf("C1207" to "Status E8")).title)
+        assertEquals("another code is another matter", Severity.WARN, but(codes = listOf("C1513" to "Status 20")).severity)
+        assertEquals("the ring's rhythm comes before \"fixed\"", "The rear left signal repeats with every turn of the wheel", but(rhythm = "x").title)
     }
 
     @Test fun driveCycleHints() {

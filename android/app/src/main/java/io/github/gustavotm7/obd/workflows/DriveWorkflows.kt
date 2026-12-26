@@ -139,7 +139,7 @@ class WheelSensorWorkflow(private val wheels: WheelMonitor, private val abs: Abs
             ) { st ->
                 val sp = st?.speeds
                 StepView(
-                    1, "Drive at ${rangeShown(100, 120, "km/h")} where legal", "Ends by itself at the first fault.", big = shown(sp?.get(RL), "km/h", 1),
+                    1, "Drive at ${rangeShown(100, 120, "km/h")} where legal", "Ends by itself at the first fault, at whatever speed.", big = shown(sp?.get(RL), "km/h", 1),
                     readouts = listOf(
                         Readout("Rear right", shown(sp?.get(RR), "km/h", 1)),
                         Readout("Left / right", if (sp != null && sp[RR] > 1) "%.3f".format(Locale.US, sp[RL] / sp[RR]) else "–"),
@@ -154,28 +154,22 @@ class WheelSensorWorkflow(private val wheels: WheelMonitor, private val abs: Abs
         }
         if (startedHere) while (wheels.isRunning) delay(100)
         val end = wheels.state.value
-        val faults = end.report?.faults.orEmpty().drop(onsetsAtStart)
-        val codes = abs.read()
-        val cameBack = codes?.map { it.first }?.firstOrNull { cleared && it in SENSOR_CODES }
-        val out = WheelDriveAnalysis.evaluate(
-            faults.map { it.speedKmh }, km95(end), ((end.report?.recordedS ?: 0.0) - (before?.recordedS ?: 0.0)) / 60, problems,
-            missedMin = ((end.report?.missedS ?: 0.0) - (before?.missedS ?: 0.0)) / 60,
-            endedBy = if (wheels.isRunning) null else end.error,
-            cameBack = cameBack,
-        ).toMutableList()
-        codes?.filter { it.first != cameBack || faults.isNotEmpty() }?.forEach { (code, tags) -> out += Finding(Severity.WARN, "ABS code $code", tags) }
-        if (codes == null) out += Finding(Severity.WARN, "ABS codes not read after the drive", "Read them on the car page: a fault leaves its code there.")
-        return out.sorted()
+        val r = end.report
+        return WheelDriveAnalysis.evaluate(
+            WheelDrive(
+                faults = r?.faults.orEmpty().drop(onsetsAtStart), fastKm = km95(end),
+                recordedS = (r?.recordedS ?: 0.0) - (before?.recordedS ?: 0.0), missedS = (r?.missedS ?: 0.0) - (before?.missedS ?: 0.0),
+                rlRr = r?.rlRrStraight, endedBy = if (wheels.isRunning) null else end.error, rhythm = r?.rhythm(),
+                cleared = cleared, codes = abs.read(), problems = problems,
+            ),
+        )
     }
 
     private companion object {
-        /** What the Genesis' ABS stores about the rear left sensor: open or short circuit, and an implausible signal. */
-        val SENSOR_CODES = setOf("C1206", "C1207")
-
         val CHECKS get() = listOf(
-            Check("Wiring and connector", "Seated and clean, no corrosion; harness along the strut not chafed or pinched."),
-            Check("Air gap and bolt", "Sensor flat, mounting face clean; $GAP_AND_BOLT."),
-            Check("Tone ring and bearing", "Ring clean, no cracked or missing teeth; no play at 12 and 6 o'clock."),
+            Check("Tone ring and air gap", "Through the sensor hole, over one full turn of the hub: a cracked tooth or ring, packed rust, a gap that changes? 47 teeth; $GAP_AND_BOLT."),
+            Check("Wheel bearing", "No play at 12 and 6 o'clock."),
+            Check("Connector and wiring", "Seated and clean, no corrosion; harness along the strut not chafed or pinched."),
         )
     }
 }

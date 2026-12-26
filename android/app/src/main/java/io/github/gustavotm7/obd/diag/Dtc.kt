@@ -22,13 +22,14 @@ data class Dtc(
             Protocol.OBD -> "" // modes 03/07/0A carry no status byte
         }
 
-    /** Short status labels for the code list: Active, Stored, Pending, Lamp… */
+    /**
+     * Short status labels for the code list: Active, Stored, Pending, Lamp… For KWP2000 the byte itself: on the BK2,
+     * C1207 was seen with F8 right after the fault, with E8 and B8 on a later connection, and with 38. What makers
+     * mean by it is not certain, so [statusText] gives only the standard's reading.
+     */
     val chips: List<String>
         get() = when (protocol) {
-            Protocol.KWP -> listOfNotNull(
-                when ((status shr 5) and 3) { 3 -> "Active"; 2 -> "Pending"; 1 -> "Stored"; else -> null },
-                if (status and 0x80 != 0) "Lamp" else null,
-            )
+            Protocol.KWP -> listOf("$RAW$statusHex")
             Protocol.UDS -> listOfNotNull(
                 if (status and 0x01 != 0) "Active" else null,
                 if (status and 0x08 != 0) "Confirmed" else null,
@@ -39,6 +40,9 @@ data class Dtc(
         }
 
     companion object {
+        /** How a status byte is shown as it is: "Status F8". */
+        const val RAW = "Status "
+
         /** Two DTC bytes: the top two bits pick P/C/B/U, so 52 07 is C1207 and 55 13 is C1513. */
         fun code(hi: Int, lo: Int): String {
             val letter = "PCBU"[(hi shr 6) and 3]

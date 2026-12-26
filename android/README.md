@@ -154,10 +154,36 @@ app/src/main/java/io/github/gustavotm7/obd/
 
 ## Changelog
 
+### Wheel speeds and faults, put right with the logs of 22 December
+
+Two more real drives with the rear left fault (`testdata/README.md`), and what they changed:
+
+- **Speed by the car's clock.** Frames arrive in bursts, up to a second late; the old speeds went up to 358 km/h. The car
+  sends one every 20 ms, so speed is now pulses per frame × 50. Missing frames follow from the pulses, and after each
+  listening window from the clock. Gaps up to 2.5 s are bridged with the speeds before and after.
+- **FF is "invalid", not a frozen counter.** The ABS module sets it on a fault, until the code is cleared. A healthy counter
+  runs from 0 to 254 and never shows it, so FF in three frames in a row is a fault, at any speed. The step to FF is no
+  pulses. FF from the first frame on is shown as "already latched at the start" and is no new fault.
+- **Each fault with its way since the clear:** time, distance, wheel turns, speed. If at least three come after a similar number of
+  turns while the time differs, the report points to a part that turns with the wheel.
+- **Once per turn (experimental):** does RL's signal repeat with each turn of the wheel? Compared with other rhythms and with
+  RR. It says whether it is a jump at one spot (a crack) or a smooth wave (off centre), and that this is a hint only.
+- **Tyres by the car's own speed:** Calibrate → Read the car's speed, at three steady speeds; from fewer it is "provisional".
+- **Before and after a repair:** Log → Analyse → Compare with another log.
+- **The VIN stays out of what you share:** logs, texts, reports and the PDF, and the Bluetooth address too. A switch (connection
+  page, and on the report) puts the VIN in.
+- **C1207 test:** the tone ring comes first in the inspection, and in what to do when the fault comes back: every tooth through the
+  sensor hole, then bearing play, connector and wiring, the ABS module last. "Fixed" needs all of it: codes cleared before and
+  none after, RL/RR 0.99 to 1.01 on straights, 20 km above 95 km/h. A fault counts at any speed. Short recordings are
+  given in seconds.
+- **KWP status bytes are shown as they are** ("Status F8"), with the standard's reading on the code's page. Their meaning on this
+  car is not confirmed.
+- The demo car's wheels do the same as the real ones, crack included.
+
 ### What the first test in the car since build 38 showed
 
-Build 62 on the Genesis Coupe, 2026-12-26: it connected in 3 seconds, knew the car, and read the engine, ABS and
-airbag codes. Its log also showed three faults of the app:
+Build 62 on the Genesis Coupe, 2026-12-26: it connected in 3 seconds, knew the car, and read the codes of
+the engine, the ABS and 7D2 (probably the airbag). Its log also showed three faults of the app:
 
 - **A recording goes on when the adapter stumbles.** After 59 seconds the Veepeak answered one `ATMA` with "?",
   and the wheel monitor ended, unnoticed. Now it asks again at once, sets the adapter up again if that does not
@@ -668,7 +694,7 @@ Includes the results of real-car testing (`docs/obd_app_plan.md` has the updated
   character, restarted automatically after BUFFER FULL / STOPPED. Other commands (terminal, ABS
   codes) can run between windows; the monitor redoes its filter setup afterwards. On stop, the
   adapter is re-initialised so the filter is cleared.
-- **Faults, built around the ABS latch seen on the car:**
+- **Faults, built around the ABS latch seen on the car** (corrected on 2026-12-26: it is no freeze, the counter goes to FF; see the top):
   - a wheel counter that stops while the others move is a *freeze episode*;
   - back within 0.5 s → **stall** (if the others advanced ≥ 3 in a frame);
   - still frozen at 0.5 s with the others above 5 km/h → **one fault onset**, logged once with

@@ -19,6 +19,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -50,6 +51,11 @@ data class WheelState(
     val error: String? = null,
     /** Set on a fault onset until the user reads or clears the codes. */
     val promptAbs: WheelEvent? = null,
+    /** The car's own speed is read in between, to calibrate the tyres. */
+    val calibrating: Boolean = false,
+    /** The last speed that the car told, and what all of them say about the tyres. */
+    val carKmh: Double? = null,
+    val calibration: ObdCalibration.Estimate? = null,
 )
 
 /**
@@ -73,6 +79,8 @@ class WheelMonitor(
     private val restore: () -> List<String> = { profile.initCommands },
     /** Connects to the same adapter once more. True: connected, false: not yet, null: there is nothing to connect to. */
     private val reconnect: suspend () -> Boolean? = { null },
+    /** The car's own speed (PID 0D), or null. */
+    private val carSpeed: suspend () -> Double? = { null },
     /** A run has begun, for what must go on with the screen off. */
     private val onStart: () -> Unit = {},
 ) {
@@ -110,6 +118,10 @@ class WheelMonitor(
     private var shown: DoubleArray? = null
     private var shownAt = 0L
     @Volatile private var lastClearMs = Long.MIN_VALUE
+    @Volatile private var calibrating = false
+    @Volatile private var carKmh: Double? = null
+    private val calibration = ObdCalibration()
+    private var asked: Pair<Double, Double>? = null // the car's speed, and the front wheels' just before
 
     val isRunning get() = job?.isActive == true
 
@@ -132,6 +144,7 @@ class WheelMonitor(
         profile = p
         cfg = config()
         calc = PulseSpeedCalculator(cfg, circumferenceM)
+        calibration.clear() // other tyres
         resetRun(0)
         _state.value = WheelState(circumferenceM = circumferenceM)
     }
@@ -154,6 +167,25 @@ class WheelMonitor(
         _state.value = _state.value.copy(promptAbs = null)
     }
 
+    /** Reads the car's own speed between the windows, until switched off. The recording goes on. */
+    fun calibrate(on: Boolean) {
+        calibrating = on
+        carKmh = null
+        _state.update { it.copy(calibrating = on, carKmh = null) }
+    }
+
+    private fun front() = lastStep?.longSpeeds?.let { (it[FL] + it[FR]) / 2 }
+
+    /** After a window: was the speed steady since the car told its own? Then asks again. */
+    private suspend fun askTheCar() {
+        val now = front() ?: return
+        asked?.let { (car, before) -> calibration.add(car, before, now, calc.circumferenceM) }
+        asked = null
+        val car = try { carSpeed() } catch (e: LinkLostException) { throw e } catch (_: IOException) { null } ?: return
+        asked = car to now
+        carKmh = car
+    }
+
     fun start() {
         if (isRunning) return
         if (!supported) {
@@ -166,7 +198,7 @@ class WheelMonitor(
         }
         keepRunning = true
         // At once: whoever looks at the state now must not see the last run.
-        _state.value = WheelState(running = true, status = "Starting…", circumferenceM = calc.circumferenceM)
+        _state.value = WheelState(running = true, status = "Starting…", circumferenceM = calc.circumferenceM, calibration = calibration.estimate())
         job = scope.launch { run() }
         onStart()
     }
@@ -211,6 +243,7 @@ class WheelMonitor(
                     if (r.frames > 0) {
                         refused = 0
                         heard = true
+                        if (calibrating) askTheCar() else asked = null
                     } else {
                         nothing("No ${cfg.canId} frames: is the ignition on?")
                         setUp = r.endedByAdapter
@@ -237,6 +270,7 @@ class WheelMonitor(
             session.holdFastLink(false)
         }
 
+        calibrating = false
         // Clear the ATCRA filter and CAF0 so the terminal and OBD work normally again.
         if (session.state.value is SessionState.Ready) {
             runCatching { for (c in restore()) session.command(c) }
@@ -248,7 +282,7 @@ class WheelMonitor(
         if (check.damaged > 0) logger.log(Source.SYS, name = "damaged_frames", id = cfg.canId, value = check.damaged.toString())
         logger.log(Source.SYS, name = "wheel_monitor_stop", rawHex = error ?: "")
         _state.value = _state.value.copy(
-            running = false, stopping = false, report = final, error = error, speeds = null,
+            running = false, stopping = false, report = final, error = error, speeds = null, calibrating = false,
             status = if (error != null) "Stopped: $error" else "Stopped",
         )
     }
@@ -372,6 +406,9 @@ class WheelMonitor(
             frontKmh2s = ls?.let { (it[FL] + it[FR]) / 2 },
             error = null,
             promptAbs = prompt,
+            calibrating = calibrating,
+            carKmh = carKmh,
+            calibration = calibration.estimate(),
         )
     }
 

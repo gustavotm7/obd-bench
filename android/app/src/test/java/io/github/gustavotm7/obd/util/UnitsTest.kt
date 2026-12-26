@@ -5,6 +5,9 @@ import io.github.gustavotm7.obd.report.Inspection
 import io.github.gustavotm7.obd.report.InspectionData
 import io.github.gustavotm7.obd.obd.VehicleInfo
 import io.github.gustavotm7.obd.wheels.Bench
+import io.github.gustavotm7.obd.wheels.FaultSummary
+import io.github.gustavotm7.obd.wheels.RL
+import io.github.gustavotm7.obd.wheels.Since
 import io.github.gustavotm7.obd.workflows.DriveCycleHints
 import io.github.gustavotm7.obd.workflows.Finding
 import io.github.gustavotm7.obd.workflows.KoeoReadings
@@ -13,6 +16,7 @@ import io.github.gustavotm7.obd.workflows.PullSample
 import io.github.gustavotm7.obd.workflows.SensorSanity
 import io.github.gustavotm7.obd.workflows.TempSample
 import io.github.gustavotm7.obd.workflows.WarmUpAnalysis
+import io.github.gustavotm7.obd.workflows.WheelDrive
 import io.github.gustavotm7.obd.workflows.WheelDriveAnalysis
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -94,9 +98,10 @@ class UnitsTest {
         assertTrue(texts.toString(), "Intake air rose 43 °F during the pull" in texts)
 
         for (m in listOf("Catalyst", "O2 sensor", "O2 sensor heater", "Evaporative system", "EGR / VVT", "Secondary air", "Fuel system")) texts += DriveCycleHints.hint(m)
-        add(WheelDriveAnalysis.evaluate(listOf(104.0, 118.0), 12.0, 20.0, emptyList()))
-        add(WheelDriveAnalysis.evaluate(emptyList(), 35.0, 25.0, emptyList()))
-        add(WheelDriveAnalysis.evaluate(emptyList(), 5.0, 5.0, emptyList()))
+        val since = Since(true, 21.0, 318.0, 0.0, 0.64)
+        add(WheelDriveAnalysis.evaluate(WheelDrive(listOf(104.0, 118.0).map { FaultSummary(RL, 0, it, 1.0, null, null, since) }, 12.0, 1200.0)))
+        add(WheelDriveAnalysis.evaluate(WheelDrive(emptyList(), 35.0, 1500.0, rlRr = 1.0, cleared = true, codes = emptyList())))
+        add(WheelDriveAnalysis.evaluate(WheelDrive(emptyList(), 5.0, 300.0, rlRr = 0.97)))
         assertTrue(texts.toString(), "RL fault reproduced at 65, 73 mph" in texts)
 
         val iupr = MonitorTests.Report(iupr = MonitorTests.Iupr(1500, 1500, emptyList()))

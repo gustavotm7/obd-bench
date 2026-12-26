@@ -8,6 +8,9 @@ import io.github.gustavotm7.obd.track.Fix
  */
 class RecordedFrame(val tMs: Long, val data: IntArray, val raw: String, val startsWindow: Boolean = false)
 
+/** A log with its wheel frames and the times when the ABS codes were cleared. */
+data class RecordedDrive(val name: String, val frames: List<RecordedFrame>, val clears: List<Long>)
+
 /**
  * Reads CAN frames for one ID from a recorded log, in any of these forms:
  * - this app's session CSV (`CAN,4B1,frame,<hex>` rows);

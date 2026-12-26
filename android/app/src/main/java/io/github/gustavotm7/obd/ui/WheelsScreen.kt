@@ -231,7 +231,7 @@ private fun WheelTile(i: Int, st: WheelState, modifier: Modifier) {
             Text(WHEELS[i], color = WHEEL_COLORS[i], fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
             if (latched) {
                 Text("LATCHED", fontSize = 30.sp, fontWeight = FontWeight.Bold, lineHeight = 44.sp, color = Palette.bad)
-                Text("frozen by ABS module", style = MaterialTheme.typography.labelSmall, color = Palette.bad)
+                Text("invalid (FF) until cleared", style = MaterialTheme.typography.labelSmall, color = Palette.bad)
             } else {
                 Text(
                     numberShown(st.speeds?.get(i), "km/h", 1),
@@ -299,6 +299,7 @@ private fun ReportView(st: WheelState, onBack: () -> Unit) {
         SectionCard {
             Label(if (st.running) "Drive report (live)" else "Drive report")
             Text(r.verdict(), style = MaterialTheme.typography.titleMedium)
+            listOfNotNull(r.sameTurns(), r.rhythm()).forEach { Text(it, Modifier.padding(top = 6.dp), color = Palette.warn, style = MaterialTheme.typography.bodyMedium) }
         }
         SectionCard {
             r.lines().forEach { (k, v) ->
@@ -314,7 +315,7 @@ private fun ReportView(st: WheelState, onBack: () -> Unit) {
                 "The full frames are in the session CSV.",
             color = Palette.muted, style = MaterialTheme.typography.labelMedium,
         )
-        BigButton("Share report", { shareText(context, "Wheel speed report", r.verdict() + "\n\n" + r.toText()) })
+        BigButton("Share report", { shareText(context, "Wheel speed report", listOfNotNull(r.verdict(), r.sameTurns(), r.rhythm()).joinToString("\n") + "\n\n" + r.toText()) })
         Spacer(Modifier.height(12.dp))
     }
 }
@@ -330,7 +331,7 @@ private fun FaultBanner(vm: MainViewModel, message: String) {
             Text("Wheel sensor fault", color = Palette.bad, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
             Text(message)
             Text(
-                "The ABS module keeps this counter frozen until its code is cleared or the ignition is cycled.",
+                "The ABS module keeps this wheel marked as invalid until its code is cleared or the ignition is cycled.",
                 color = Palette.muted, style = MaterialTheme.typography.bodySmall,
             )
             Spacer(Modifier.height(12.dp))

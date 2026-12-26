@@ -1,4 +1,4 @@
-<!-- Updated 2026-12-20 with the results of real-car testing (2 pulses per tooth, ABS latching, highway faults, test data). -->
+<!-- Updated 2026-12-20 with the results of real-car testing (2 pulses per tooth, ABS latching, highway faults, test data), and 2026-12-26 with the logs of 2026-12-22 (20 ms frames, FF = invalid, counters 0 to 254, wheel turns, suspected cracked ring). -->
 # Build plan: Android OBD app for my Veepeak OBDCheck BLE (Genesis Coupe first, S2000 later)
 
 You are building a native Android app with me. Work in phases. After each phase, deliver a complete, buildable project and wait for my test results before starting the next one. Where something below says "confirmed", it was tested on my car; anything else is a hypothesis to verify.
@@ -42,19 +42,24 @@ VIN `KMHHT6KD4EU100000`. ISO 15765-4 CAN, 11-bit, 500 kbps (`ATSP6`). The OBD po
 **IDs seen on the bus (confirmed):** `153 18F 1F1 220 260 2A0 2B0 2C0 316 329 350 382 430 4B1 4F0 545`. There is **no `386`**: the usual Hyundai WHL_SPD11 message does not exist on this car.
 
 **Wheel data (confirmed): ID `4B1` = wheel pulse counters**
-- Byte 1 = FL, byte 2 = FR, byte 3 = RL, byte 4 = RR (1-based). Each is an 8-bit counter that wraps at 255 and holds steady when the car is stationary.
-- Byte 8 is a checksum: the sum of bytes 1–7 (low byte), in all 19,968 recorded frames. Bytes 5–7 are 00.
-- About 50 Hz on the bus, about **47 frames/s over BLE**. Example frame: `4B1 F0 09 33 CD 00 00 00 F9`.
-- **The counters count 2 pulses per tooth** (both edges). Using teeth alone made highway driving read about 200 km/h. Speed = Δcount (mod 256) ÷ Δt ÷ (2 × teeth) × tire circumference. Teeth from the shop manual: **46 front, 47 rear**, so 92 and 94 pulses per revolution. The circumference is about 2.0 m, not yet calibrated. Add a calibration: steady speed against GPS or a user-entered speedometer reading.
+- Byte 1 = FL, byte 2 = FR, byte 3 = RL, byte 4 = RR (1-based). Each counts from 0 to 254 and begins again (so unwrap with 255, not 256); it holds steady when the car is stationary. **FF is no count: it is the ABS module's "invalid".**
+- Byte 8 is a checksum: the sum of bytes 1–7 (low byte), in every recorded frame. Bytes 5–7 are 00.
+- One frame every 20 ms on the bus. About **48 of 50 frames/s arrive**, in bursts and up to a second late, so the arrival time says nothing about speed. Example frame: `4B1 F0 09 33 CD 00 00 00 F9`.
+- **The counters count 2 pulses per tooth** (both edges). Using teeth alone made highway driving read about 200 km/h. Speed = pulses per frame × 50 ÷ (2 × teeth) × tire circumference, over at least 0.5 s; missing frames follow from the pulses. Teeth from the shop manual: **46 front, 47 rear**, so 92 and 94 pulses per revolution. The circumference is about 2.0 m, not yet calibrated (first idea from the car's own speed: 2.019 m at the front, from one speed only). Calibration: against the car's own speed (PID 0D), GPS, or a speedometer reading.
 - City driving (3 logs, about 16 min, up to about 85 km/h real): RL/RR on straights 0.999, no stalls; RL low only in left turns.
-- **Highway driving (log of 2026-12-18 14:57, about 21 min): RL failed 3 times, at about 100, 115 and 102 km/h real.** In each case RL matched RR exactly up to the instant of failure (no gradual missing teeth), then the RL counter **froze** and stayed frozen until the ABS code was cleared, when it resumed within seconds. KWP read returned C1207 with status E8/F8 each time.
-- **ABS module behaviour to handle:** after flagging a wheel sensor fault, the ESC module freezes that wheel's counter in `4B1` until the DTC is cleared or the ignition is cycled. The app must report the **onset** (timestamp, speed, the last 2 s of all four counters) as one fault event, mark the frozen period as "latched by ABS module", not count it as continuous dropout, and suggest reading and clearing codes.
+- **Highway driving (log of 2026-12-18 14:57, about 21 min): RL failed 3 times, at about 101, 116 and 103 km/h.** In each case RL matched RR exactly up to the instant of failure (no gradual missing teeth), then its byte went to **FF (invalid)** and stayed there until the ABS code was cleared, when it counted again within a second. KWP read returned C1207 with status E8/F8 each time.
+- **Two drives on 2026-12-22:** 2 faults (97 and 107 km/h) and 6 faults (four at 116, one at 66, one at 68 km/h), so it is not only a matter of high speed. In the second drive RL was already at FF at the start: an old fault, not a seventh.
+- **ABS module behaviour to handle:** after flagging a wheel sensor fault, the ESC module sets that wheel's byte in `4B1` to FF until the DTC is cleared or the ignition is cycled. FF in 3 frames in a row is a fault; FF from the first frame on is an old one. The app must report the **onset** (timestamp, speed, the last 2 s of all four counters) as one fault event, mark the time at FF as "latched by ABS module", not count it as continuous dropout, and suggest reading and clearing codes.
 
 **Other IDs (hypotheses, from Hyundai conventions):** `153` TCS11 (ESC status), `2B0` steering angle (byte 1 changes with steering), `220` yaw/acceleration (ESP12), `316`/`329`/`545` engine data, `1F1` zero at standstill with two 2-byte values changing when moving (possibly vehicle speed or torque).
 
-**ABS/ESC module (confirmed):** request `7D1`, response `7D9`. **KWP2000 works:** `18 00 FF 00` returned `58 …`: "no codes" when clean, and **C1207 with status E8/F8** after the highway faults; **`14 FF 00` cleared it**. Use KWP `18` to read DTCs and `14 FF 00` to clear them; UDS `19 02 FF` and `14 FF FF FF` are the fallback. DTC decoding: the two top bits of the first byte select P/C/B/U, so `52 07` = C1207 and `55 13` = C1513. Show the status byte. **C1207 = range/performance (circuit intact, signal implausible); C1206 = open/short.** The UI must say which one it is. Data blocks are KWP `21 xx`, not yet mapped.
+**ABS/ESC module (confirmed):** request `7D1`, response `7D9`. **KWP2000 works:** `18 00 FF 00` returned `58 …`: "no codes" when clean, and **C1207 with status E8/F8** after the highway faults; **`14 FF 00` cleared it**. Use KWP `18` to read DTCs and `14 FF 00` to clear them; UDS `19 02 FF` and `14 FF FF FF` are the fallback. DTC decoding: the two top bits of the first byte select P/C/B/U, so `52 07` = C1207 and `55 13` = C1513. Show the status byte as it is: C1207 was seen with F8 right after a fault, with E8 or B8 on a later connection, and with 38; what it means is not confirmed. **C1207 = range/performance (circuit intact, signal implausible); C1206 = open/short.** The UI must say which one it is. Data blocks are KWP `21 xx`, not yet mapped.
 
-**Known codes on this car:** C1207 (rear-left wheel speed sensor range/performance; mounting face cleaned and spacer fitted, but it still sets at highway speed; new HL Mando 25A5040 sensor ordered), C1513 (brake light switch). Shop manual: rear sensor air gap 0.5–1.5 mm, sensor bolt torque 6.9–10.8 N·m.
+**Other modules:** `7B3` calls itself the climate control (97250-2MFJ1); its codes can be read neither with KWP nor with UDS. `7D2` returned B1102 with status 20; it is probably the airbag module, not confirmed.
+
+**Known codes on this car:** C1207 (rear-left wheel speed sensor range/performance; mounting face cleaned and spacer fitted, but it still sets; new HL Mando 25A5040 sensor), C1513 (brake light switch).
+
+**Status 2026-12-26: suspected cracked rear-left tone ring.** Photos strongly suggest it, and RL's signal repeats once per turn of the wheel in every log, also without a fault (`testdata/README.md`). Not confirmed until the axle is out. The ring is part of the rear axle: 47 teeth; rear left, manual: Hyundai 49600-2M400. The logs so far are "suspected cracked ring"; one after the axle change will be the healthy reference. Shop manual: rear sensor air gap 0.5–1.5 mm, sensor bolt torque 6.9–10.8 N·m.
 
 **Car 2 (later): 2000 Honda S2000 (AP1).** OBD-II over K-line, ISO 9141-2 (`ATSP3`). Engine data only.
 
@@ -103,11 +108,11 @@ android/app/src/main/java/.../
 
 **Phase 1: wheel speed monitor (main feature)**
 - Live FL/FR/RL/RR numbers and a 30 s graph, with RL highlighted.
-- Alarms: **dropout / fault onset** (a wheel with 0 pulses in a 0.5 s window while the others are above 5 km/h), **stall** (a wheel's counter unchanged in a frame while the others advance by 3 or more), **deviation** (RL vs RR above 2% on a straight, where FL and FR are within 1%).
-- **Fault onsets (from the highway log):** log each fault **once** as an onset event with timestamp, speed and the last 2 s of all four counters at full rate. Mark the frozen stretch that follows as **"latched by ABS module"**, not as continuous dropout. **Prompt to read and clear ABS codes.**
+- Alarms: **fault onset** (FF in 3 frames in a row, or 0 pulses for 0.5 s while the others are above 5 km/h), **stall** (a wheel's counter unchanged in a frame while the others advance by 3 or more), **deviation** (RL vs RR above 2% on a straight, where FL and FR are within 1%).
+- **Fault onsets (from the highway log):** log each fault **once** as an onset event with timestamp, speed and the last 2 s of all four counters at full rate. Mark the stretch at FF that follows as **"latched by ABS module"**, not as continuous dropout. **Prompt to read and clear ABS codes.**
 - **Post-drive report:** duration, frames/s, gaps, stalls and fault onsets per wheel **with the speed at each fault**, time latched, RL/RR and FL/FR pulse ratios on straights, number of low-speed segments.
 - Circumference calibration (GPS or a typed speedometer value).
-- **Done when:** on the highway fixture the app reports **3 RL fault onsets at about 100–115 km/h** and **RL/RR about 0.999 on straights** between them; on the city fixtures, **zero faults**. The fixtures and their expected results are in `testdata/` (see its README) and are used by the unit tests.
+- **Done when:** on the highway fixture the app reports **3 RL fault onsets at about 101, 116 and 103 km/h** and **RL/RR about 0.999 on straights** between them; on the city fixtures, **zero faults**. The fixtures and their expected results are in `testdata/` (see its README) and are used by the unit tests.
 
 **Phase 2: ABS module and standard OBD**
 - Read and clear ABS codes over KWP (UDS fallback), with the status byte shown.
@@ -124,7 +129,7 @@ android/app/src/main/java/.../
 
 ## 9. Testing
 
-- Unit tests: ELM parser, the 8-bit counter unwrap and pulse speed (36 km/h simulated with 94 pulses/rev should give 36.0), ISO-TP reassembly, KWP/UDS DTC decoding (`52 07` → C1207).
-- **Real test data** from the car (`Genesis_4B1_testdata.zip`) lives in `testdata/`. Unit tests use it for the 4B1 decoding, the pulse speed calculation and fault-onset detection; results must match the expected results in its README (3 RL onsets on the highway fixture, 0 on the city one).
+- Unit tests: ELM parser, the counter unwrap (0 to 254) and pulse speed (36 km/h simulated with 94 pulses/rev should give 36.0), ISO-TP reassembly, KWP/UDS DTC decoding (`52 07` → C1207).
+- **Real test data** from the car (`Genesis_4B1_testdata.zip`) lives in `testdata/`. Unit tests use it for the 4B1 decoding, the pulse speed calculation and fault-onset detection; results must match the expected results in its README (RL onsets: 3 on the highway fixture, 0 on the city one, 2 and 6 on those of 2026-12-22).
 - The demo transport for all UI work, **including a replay mode that plays these fixtures**.
 - With each phase: a short changelog and what I should test in the car.

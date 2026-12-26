@@ -104,6 +104,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun startWheels() = wheels.start()
 
     val supply get() = g.obd.supply
+    val shareVin get() = g.shareVin
 
     /** Battery voltage for the top bar: from connecting, or better since. */
     fun batteryText(info: AdapterInfo, s: ObdService.Supply?): String =

@@ -69,6 +69,8 @@ android {
             assets.directories.add("../../testdata/fixtures")
         }
     }
+    // The two long drives are for the tests only.
+    androidResources { ignoreAssetsPatterns += "!*.csv.gz" }
     packaging {
         resources.excludes += "/META-INF/{AL2.0,LGPL2.1}"
     }

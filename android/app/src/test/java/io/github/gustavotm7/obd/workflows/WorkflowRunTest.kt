@@ -234,8 +234,8 @@ class WorkflowRunTest {
         w.ticked = setOf(2)
         val (f, taps) = r.run(w, scale = 0.0008) { if (it.primary != null) UserAction.PRIMARY else null }
         assertEquals("inspection and clearing in one tap; the drive ends by itself or with Finish", 1 to 1, taps to cleared)
-        assertTrue(titles(f), f.any { it.title.startsWith("No fault, but only") })
-        assertTrue(titles(f), f.any { it.title == "Inspection: Tone ring and bearing" })
+        assertTrue(titles(f), f.any { it.title == "No fault, but not proven fixed" })
+        assertTrue(titles(f), f.any { it.title == "Inspection: Connector and wiring" })
         assertTrue(!wheels.isRunning)
     }
 
@@ -263,7 +263,7 @@ class WorkflowRunTest {
         val f = highway(after = emptyList(), scale = 1.0) { it.drop() }
         assertTrue(titles(f), f.any { it.severity == Severity.WARN && it.title == "The recording ended by itself" })
         assertTrue(titles(f), f.none { it.severity == Severity.OK })
-        assertEquals("only what was recorded", "0 min recorded", f.single { it.title.endsWith("min recorded") }.title)
+        assertEquals("only what was recorded", true, f.single { it.title.endsWith(" recorded") }.title.removeSuffix(" s recorded").toInt() in 0..5)
     }
 
     @Test fun aCodeThatCameBackCountsWithoutTheMoment() {
@@ -280,7 +280,7 @@ class WorkflowRunTest {
 
     @Test fun unreadCodesAreNotClean() {
         val f = highway(after = null) { }
-        assertTrue(titles(f), f.any { it.severity == Severity.WARN && it.title == "ABS codes not read after the drive" })
+        assertTrue(titles(f), f.any { it.severity == Severity.WARN && "the ABS codes could not be read" in it.detail })
     }
 
     @Test fun cancellingStopsTheWheelMonitor() = runBlocking {
