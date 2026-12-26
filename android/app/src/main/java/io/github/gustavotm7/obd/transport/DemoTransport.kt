@@ -92,13 +92,14 @@ class DemoTransport(
     private var monitorJob: Job? = null
     private var lockedUp = false
 
-    // Wheel pulse simulation (front 46 teeth, rear 47, 2.00 m circumference). The counters run
-    // on real time, also between monitor windows, like a car that keeps driving.
+    // Wheel pulse simulation (front 46 teeth, rear 47, 2.00 m circumference). The car sends a frame every
+    // 20 ms, also between monitor windows, when nobody listens. Counters run from 0 to 254; FF is "invalid".
     private val counters = doubleArrayOf(0xF0.toDouble(), 0x09.toDouble(), 0x33.toDouble(), 0xCD.toDouble())
     private val t0 = System.nanoTime()
-    private var lastWheelNs = 0L
+    private var lastWheelFrame = -1L
+    private var rlShown = 0L
     private var owedRl = 0.0 // RL pulses held back to simulate a one-frame stall
-    private var rlLatched = false // ABS module froze the RL counter after a fault
+    private var rlLatched = false // the ABS module marks RL as invalid after a fault
     private var c1207Stored = false
     private var p0715Stored = true // the separate gearbox ECU of the other demo cars
     private var c1513Stored = faults
@@ -441,7 +442,7 @@ class DemoTransport(
         req == listOf(0x14, 0xFF, 0x00) -> {
             c1207Stored = false
             c1513Stored = false
-            rlLatched = false // the module releases the counter
+            rlLatched = false // the module lets it count again
             listOf(0x54, 0xFF, 0x00)
         }
         // Block 01: two fixed values, road speed in km/h, brake switch (bit 0), steering angle × 10.
@@ -706,6 +707,10 @@ class DemoTransport(
                 t += 20
                 synchronized(lock) {
                     if (monitorJob == null) return@synchronized
+                    if (f == "4B1") {
+                        for (l in wheelFrames()) emit(l + eol())
+                        return@synchronized
+                    }
                     val line = when (f) {
                         null -> {
                             if (++n > 12) { // the clone's buffer overflows quickly without a filter
@@ -715,7 +720,6 @@ class DemoTransport(
                             }
                             broadcastFrame(n)
                         }
-                        "4B1" -> wheelFrame(t)
                         "7DX" -> toolFrame()
                         in BUS_IDS -> genericFrame(f, t)
                         else -> null // ID not on this bus: monitor stays silent
@@ -740,28 +744,39 @@ class DemoTransport(
     private fun currentKmh(): Double =
         demoSpeed ?: if (scripted) DemoDrive.at((System.nanoTime() - t0) / 1e9).kmh else speedKmh
 
-    @Suppress("UNUSED_PARAMETER")
-    private fun wheelFrame(tMs: Long): String {
-        val now = System.nanoTime()
-        val dt = if (lastWheelNs == 0L) 0.020 else ((now - lastWheelNs) / 1e9).coerceAtMost(1.0)
-        lastWheelNs = now
-        val p = if (scripted && demoSpeed == null) DemoDrive.at((now - t0) / 1e9) else DemoDrive.Point(demoSpeed ?: speedKmh, 0.0, 0.999, false)
+    /** The wheel frames that the car has sent since the last call. After a pause only the newest: nobody heard the others. */
+    private fun wheelFrames(): List<String> {
+        val now = (System.nanoTime() - t0) / 20_000_000
+        if (lastWheelFrame < 0 || now - lastWheelFrame > 5) {
+            wheelFrame(now, (now - lastWheelFrame).takeIf { lastWheelFrame >= 0 }?.coerceAtMost(150) ?: 1)
+            lastWheelFrame = now
+            return emptyList()
+        }
+        return (lastWheelFrame + 1..now).map { wheelFrame(it, 1) }.also { lastWheelFrame = now }
+    }
+
+    /** Frame number [n], so many [periods] of 20 ms after the last one. */
+    private fun wheelFrame(n: Long, periods: Long): String {
+        val seconds = n * 0.020
+        val dt = periods * 0.020
+        val p = if (scripted && demoSpeed == null) DemoDrive.at(seconds) else DemoDrive.Point(demoSpeed ?: speedKmh, 0.0, 0.999, false)
         val rev = p.kmh / 3.6 / 2.0 * dt
         // Inner wheels turn slower: a left turn (turn < 0) slows FL and RL.
         val k = p.turn * 0.04
         counters[0] += rev * 92 * (1 + k)
         counters[1] += rev * 92 * (1 - k)
         val rl = rev * 94 * (1 + k) * p.rlFactor
-        val second = (now - t0) / 1_000_000_000
+        val second = seconds.toLong()
         val lap = second / 120
         if (p.fault && lastFaultLap != lap) {
-            // Sensor fault: the ESC module freezes the RL counter and stores C1207.
+            // Sensor fault: the ESC module marks RL as invalid and stores C1207.
             lastFaultLap = lap
             rlLatched = true
             c1207Stored = true
         }
         if (rlLatched) {
-            owedRl = 0.0 // frozen: nothing to catch up
+            counters[2] += rl
+            owedRl = 0.0
         } else if (p.stall && lastStallSecond != second) {
             // Hold RL for exactly one frame, then catch up: a one-frame stall.
             lastStallSecond = second
@@ -771,7 +786,11 @@ class DemoTransport(
             owedRl = 0.0
         }
         counters[3] += rev * 94 * (1 - k)
-        val c = counters.map { it.toLong().toInt() and 0xFF }
+        // The faulted demo car has a cracked ring, as the real one seems to: at one spot of each turn RL drops back by a pulse.
+        val crack = if (faults) (counters[2] / 94 % 1 - 0.5) * 1.1 else 0.0
+        rlShown = maxOf(rlShown, (counters[2] + crack).toLong())
+        val c = counters.indices.map { ((if (it == 2) rlShown else counters[it].toLong()) % 255).toInt() }.toMutableList()
+        if (rlLatched) c[2] = 0xFF
         return frameText("4B1", c + listOf(0, 0, 0, c.sum() and 0xFF))
     }
 

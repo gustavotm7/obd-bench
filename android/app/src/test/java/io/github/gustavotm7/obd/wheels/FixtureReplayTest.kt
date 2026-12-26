@@ -59,7 +59,7 @@ class FixtureReplayTest {
         // The same three RL fault onsets as the offline analysis (FixtureAcceptanceTest).
         assertEquals(r.toText(), 3, r.faults.size)
         assertTrue(r.faults.all { it.wheel == RL })
-        listOf(100.0, 120.0, 105.0).zip(r.faults.map { it.speedKmh!! }).forEach { (want, got) -> assertEquals(r.toText(), want, got, 10.0) }
+        listOf(100.7, 116.0, 102.8).zip(r.faults.map { it.speedKmh!! }).forEach { (want, got) -> assertEquals(r.toText(), want, got, 2.0) }
         assertTrue(r.toText(), r.frames > frames.size * 0.8)
         session.disconnect()
     }

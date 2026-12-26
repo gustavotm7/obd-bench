@@ -18,9 +18,9 @@ object LogAnalysis {
         circumferenceM: Double,
         clearTimesMs: List<Long> = emptyList(),
     ): LogAnalysisResult {
-        val calc = PulseSpeedCalculator(cfg.pulsesPerRev.toIntArray(), circumferenceM)
+        val calc = PulseSpeedCalculator(cfg, circumferenceM)
         val det = FaultDetector()
-        val report = DriveReportBuilder(frames.firstOrNull()?.tMs ?: 0, calc)
+        val report = DriveReportBuilder(frames.firstOrNull()?.tMs ?: 0, calc, pulsesPerRev = cfg.pulsesPerRev)
         val events = ArrayList<WheelEvent>()
         val check = FrameCheck(cfg)
         val clears = clearTimesMs.sorted()
@@ -28,6 +28,7 @@ object LogAnalysis {
         for (f in frames) {
             val counts = check.counts(f.data) ?: continue
             while (ci < clears.size && clears[ci] <= f.tMs) det.lastClearMs = clears[ci++]
+            if (f.startsWindow) calc.windowStarts()
             val step = calc.onFrame(f.tMs, counts)
             val e = det.onStep(step, f.tMs, f.raw)
             report.onStep(step, e, det)

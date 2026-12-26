@@ -80,7 +80,7 @@ class WheelMonitor(
     val supported get() = profile.wheels != null
     private var cfg = config()
     private val canMonitor = CanMonitor(session, logger, monoClock)
-    private var calc = PulseSpeedCalculator(cfg.pulsesPerRev.toIntArray(), circumferenceM)
+    private var calc = PulseSpeedCalculator(cfg, circumferenceM)
 
     private val _state = MutableStateFlow(WheelState(circumferenceM = circumferenceM))
     val state: StateFlow<WheelState> = _state.asStateFlow()
@@ -94,7 +94,7 @@ class WheelMonitor(
     // Per-run state, touched only from the monitor coroutine (and [process] in tests).
     private var detector = FaultDetector()
     private var check = FrameCheck(cfg)
-    private var report = DriveReportBuilder(0, calc)
+    private var report = newReport(0)
     private val history = ArrayDeque<HistPoint>()
     private val events = ArrayDeque<WheelEvent>()
     private val onsets = IntArray(4)
@@ -122,6 +122,7 @@ class WheelMonitor(
     /** Waits for a run that was told to stop; it ends with its current window. */
     suspend fun awaitStopped() { if (!keepRunning) join() }
 
+    private fun newReport(startWall: Long) = DriveReportBuilder(startWall, calc, pulsesPerRev = cfg.pulsesPerRev)
     private fun config() = profile.wheels ?: WheelConfig("000", listOf(0, 1, 2, 3), listOf(1, 1, 1, 1), 1, 2.0)
 
     /** Another car. A run on the last one ends first. */
@@ -130,7 +131,7 @@ class WheelMonitor(
         join()
         profile = p
         cfg = config()
-        calc = PulseSpeedCalculator(cfg.pulsesPerRev.toIntArray(), circumferenceM)
+        calc = PulseSpeedCalculator(cfg, circumferenceM)
         resetRun(0)
         _state.value = WheelState(circumferenceM = circumferenceM)
     }
@@ -182,7 +183,7 @@ class WheelMonitor(
         calc.reset()
         detector = FaultDetector().also { it.lastClearMs = lastClearMs }
         check = FrameCheck(cfg)
-        report = DriveReportBuilder(startWall, calc)
+        report = newReport(startWall)
         history.clear(); events.clear(); onsets.fill(0); stalls.fill(0); prompt = null
         fpsFrames = 0; fpsStart = monoClock(); fps = 0.0; lastStep = null; shown = null
     }
@@ -204,6 +205,7 @@ class WheelMonitor(
                     // After a restart the adapter does not know the car's protocol any more either.
                     if (setUp) for (c in restore()) session.command(c)
                     setUp = false
+                    calc.windowStarts()
                     val r = canMonitor.window(cfg.canId, windowMs) { frame, t -> process(frame.data, frame.rawData, t, wallClock()) }
                     report.windows++
                     if (r.frames > 0) {
@@ -290,7 +292,7 @@ class WheelMonitor(
             fpsStart = t
         }
 
-        // On the highway the calculation begins anew after each pause between two windows. That is no reason to blink.
+        // After a break the calculation begins anew. That is no reason to blink.
         if (step.speeds != null) { shown = step.speeds; shownAt = t } else if (t - shownAt > 1000) shown = null
 
         step.speeds?.let { sp ->
@@ -333,6 +335,7 @@ class WheelMonitor(
                 }
                 onFault?.invoke(e)
             }
+            EventType.LATCHED_AT_START -> prompt = e
             EventType.STALL -> stalls[e.wheel]++
             EventType.RESUMED, EventType.DEVIATION -> Unit
         }

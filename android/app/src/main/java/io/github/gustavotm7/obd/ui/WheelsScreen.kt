@@ -169,7 +169,7 @@ private fun LiveView(
                             "${fmt.format(Date(e.wallMs))}  ${e.message}",
                             style = Mono,
                             color = when (e.type) {
-                                EventType.FAULT_ONSET -> Palette.bad
+                                EventType.FAULT_ONSET, EventType.LATCHED_AT_START -> Palette.bad
                                 EventType.STALL, EventType.DEVIATION -> Palette.warn
                                 EventType.RESUMED -> Palette.ok
                             },

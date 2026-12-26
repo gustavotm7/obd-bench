@@ -147,13 +147,13 @@ class WheelRecordingTest {
         val m = monitor()
         m.start()
         until("frames") { m.frames() > 40 }
-        t.refuse = 11 // three at a time, with half a second in between
+        t.refuse = 32 // three at a time, with half a second in between: five seconds, too long to know how far the car went
         until("it says so") { "trying again" in m.state.value.status }
         assertNull("no old speed is shown", m.state.value.speeds)
         m.goesOn()
         val r = m.end()
         assertNull(r.endedBy)
-        assertTrue("missed ${r.missedS} s", r.missedS > 1)
+        assertTrue("missed ${r.missedS} s", r.missedS > 3)
         assertTrue(r.verdict(), "not recorded" in r.verdict())
         assertEquals(r.durationS, r.recordedS + r.missedS, 0.001)
         assertTrue(csv().contains(",wheel_monitor_trouble,"))
@@ -254,20 +254,20 @@ class WheelRecordingTest {
     }
 
     /**
-     * With the pauses of a real adapter (0.1 to 0.2 s between two windows), a wheel at 110 km/h may turn too far to
-     * tell how far. The calculation begins anew each time; the numbers on the screen stay.
+     * With the pauses of a real adapter (0.1 to 0.2 s between two windows), the counters begin again in each of them at
+     * 110 km/h. Neither do the numbers on the screen blink, nor do they jump.
      */
-    @Test fun highwaySpeedsDoNotBlink() = runBlocking {
+    @Test fun highwaySpeedsAreSteady() = runBlocking {
         connect(DemoTransport(responseDelayMs = 150, speedKmh = 110.0))
         val m = WheelMonitor(scope, session, log, Vehicles.GenesisBK2, 2.0) // windows as long as in the car
         m.start()
         until("speeds") { m.state.value.speeds != null }
         repeat(800) {
-            assertNotNull(m.state.value.speeds)
+            assertEquals(110.0, m.state.value.speeds!![RL], 3.0)
             delay(10)
         }
         val r = m.end()
-        assertTrue("the case was there: ${r.resets} times", r.resets > 3)
+        assertTrue("the case was there: ${r.gaps} times", r.gaps > 3)
         assertEquals("the pauses count: ${r.fastKm} km in ${r.durationS} s", 110 / 3600.0 * r.durationS, r.fastKm, 110 / 3600.0 * 1.0)
     }
 

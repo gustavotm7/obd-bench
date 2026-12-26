@@ -38,8 +38,8 @@ data class VehicleProfile(
 )
 
 /**
- * Where the wheel pulse counters are. [byteIndex] is 0-based (FL, FR, RL, RR); each is an 8-bit
- * counter that wraps at 255.
+ * Where the wheel pulse counters are. [byteIndex] is 0-based (FL, FR, RL, RR); each is one byte that
+ * counts from 0 to [counterSteps] - 1 and begins again.
  */
 data class WheelConfig(
     val canId: String,
@@ -50,6 +50,11 @@ data class WheelConfig(
     val defaultCircumferenceM: Double,
     /** The last byte of a frame is the sum of the others: a damaged frame can be told. */
     val sumInLastByte: Boolean = false,
+    val counterSteps: Int = 256,
+    /** What stands in place of a count while the ABS module holds the wheel's signal for invalid. */
+    val invalidValue: Int? = null,
+    /** The car sends a frame every so many ms, whenever it may arrive at the phone. */
+    val framePeriodMs: Int = 20,
 ) {
     val pulsesPerRev: List<Int> get() = teeth.map { it * pulsesPerTooth }
 }
@@ -78,8 +83,12 @@ object Vehicles {
             teeth = listOf(46, 46, 47, 47),
             pulsesPerTooth = 2,
             defaultCircumferenceM = 2.00,
-            // Byte 8 = the sum of bytes 1-7, in all 19,968 recorded frames.
+            // Byte 8 = the sum of bytes 1-7, in every recorded frame.
             sumInLastByte = true,
+            // 0 to 254: FF never appears on a healthy wheel, and a step over the wrap is exactly one pulse too
+            // big with 256 (five logs, 20,000 wraps). FF is the ABS module's "invalid", until the code is cleared.
+            counterSteps = 255,
+            invalidValue = 0xFF,
         ),
     )
 

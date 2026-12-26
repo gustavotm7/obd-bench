@@ -36,18 +36,16 @@ class LogReaderTest {
 
     @Test fun plainMonitorText() {
         val f = LogReader.readFrames("4B1 F0 09 33 CD 00 00 00 F9\r\n4B1 F4 0D 37 D1 00 00 00 0A\nSTOPPED\n")
-        assertEquals(listOf(0L, 21L), f.map { it.tMs })
+        assertEquals(listOf(0L, 20L), f.map { it.tMs })
     }
 
     @Test fun recordedLatchThroughTheAnalysis() {
         // Write a log with an RL latch at 110 km/h, read it back, analyse it.
         val sim = Sim()
         val rows = mutableListOf("timestamp_ms,source,id,name,raw_hex,value,unit")
-        var frozen: Double? = null
         repeat(50 * 60) { k ->
-            if (k == 50 * 30) frozen = sim.hold(RL)
             val (t, n) = sim.frame(kmh4(110.0))
-            frozen?.let { sim.set(RL, it); n[RL] = it.toLong().toInt() and 0xFF }
+            if (k >= 50 * 30) n[RL] = 0xFF
             rows += "$t,CAN,4B1,frame,${n.joinToString(" ") { "%02X".format(it) }} 00 00 00 ${"%02X".format(n.sum() and 0xFF)},,"
         }
         val r = LogAnalysis.analyse(LogReader.readFrames(rows.joinToString("\n")), Vehicles.GenesisBK2.wheels!!, 2.0).report

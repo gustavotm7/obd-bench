@@ -9,7 +9,23 @@ import java.util.Locale
 import kotlin.math.max
 
 /** One fault onset as it appears in the report. */
-data class FaultSummary(val wheel: Int, val wallMs: Long, val speedKmh: Double?, val ratioBefore: Double?, val latchedS: Double?, val afterClear: Boolean?)
+data class FaultSummary(
+    val wheel: Int, val wallMs: Long, val speedKmh: Double?, val ratioBefore: Double?, val latchedS: Double?, val afterClear: Boolean?,
+    val since: Since? = null,
+)
+
+/** How far the wheel had come when the fault began: since the codes were cleared, or since the recording began. */
+data class Since(
+    val clear: Boolean,
+    val seconds: Double,
+    /** Turns of this wheel, and how many of them are only estimated, from the speed after a time without frames. */
+    val turns: Double,
+    val estimated: Double,
+    val km: Double,
+) {
+    fun text(): String = "after ${if (seconds < 100) "%.0f s".format(Locale.US, seconds) else "%.0f min".format(Locale.US, seconds / 60)}, ${shown(km, "km", 2)}, " +
+        "%.0f wheel turns".format(Locale.US, turns) + (if (estimated >= 1) " (%.0f estimated)".format(Locale.US, estimated) else "") + if (clear) " since the clear" else " of recording"
+}
 
 /** Summary of one wheel-monitor run. Ratios are null when there was not enough data. */
 data class DriveReport(
@@ -41,6 +57,9 @@ data class DriveReport(
     val fastKm: Double = 0.0,
     /** Why the run ended by itself; null when it was stopped. */
     val endedBy: String? = null,
+    /** Wheels already marked invalid when the recording began: an old fault, not one of [faults]. */
+    val latchedAtStart: List<Int> = emptyList(),
+    val oncePerTurn: OncePerTurn.Result? = null,
 ) {
     /** The time that was really recorded. */
     val recordedS: Double get() = durationS - missedS
@@ -64,13 +83,16 @@ data class DriveReport(
             "Monitor windows" to windows.toString(),
             "Gaps > 100 ms" to "$gaps (longest $longestGapMs ms, $resets counter resets)",
             "Fault onsets" to perWheel(onsets),
+            "At the start" to latchedAtStart.joinToString { WHEELS[it] } + " already latched",
         )
+        if (latchedAtStart.isEmpty()) out.removeAll { it.first == "At the start" }
         if (missedS < 1) out.removeAll { it.first == "Not recorded" }
         if (endedBy == null) out.removeAll { it.first == "Ended by itself" }
         faults.forEachIndexed { n, f ->
             out += "  Fault ${n + 1}" to "${WHEELS[f.wheel]} at ${clock.format(Date(f.wallMs))}, " +
                 (f.speedKmh?.let { shown(it, "km/h") } ?: "speed unknown") +
                 (f.ratioBefore?.let { ", ratio before %.3f".format(Locale.US, it) } ?: "") +
+                (f.since?.let { ", " + it.text() } ?: "") +
                 (f.latchedS?.let { ", latched %.0f s".format(Locale.US, it) + if (f.afterClear == true) " until code clear" else " (resumed by itself)" } ?: ", still latched")
         }
         out += listOf(
@@ -82,10 +104,38 @@ data class DriveReport(
             "FL/FR on straights" to r(flFrStraight),
             "RL/RR in left turns" to r(rlRrLeft),
             "RL/RR in right turns" to r(rlRrRight),
+            "Once per turn (experimental)" to onceText(),
             "Low-speed segments" to "$lowSpeedSegments (%.0f s below ${shown(10.0, "km/h")} while moving)".format(Locale.US, lowSpeedS),
             "Circumference" to "%.3f m".format(Locale.US, circumferenceM),
         )
         return out
+    }
+
+    private fun onceText(): String {
+        val o = oncePerTurn ?: return "—"
+        return "RL %.2f, RR %.2f pulses; other rhythms up to %.2f (%.0f turns%s)".format(Locale.US, o.rl, o.rr, o.others, o.turns, if (o.enough) "" else ", too few")
+    }
+
+    /**
+     * What the faults have in common, once there are three after a code clear: as many wheel turns each time,
+     * while the time differs, points to a part that turns with the wheel.
+     */
+    fun sameTurns(): String? {
+        val s = faults.filter { it.wheel == RL }.mapNotNull { it.since }.filter { it.clear }
+        if (s.size < 3) return null
+        fun spread(v: List<Double>) = v.average().let { m -> kotlin.math.sqrt(v.sumOf { (it - m) * (it - m) } / v.size) / m }
+        val turns = s.map { it.turns }
+        val time = s.map { it.seconds }
+        if (spread(turns) > 0.15 || spread(time) < 1.5 * spread(turns)) return null
+        return "The faults come after a similar number of wheel turns (%.0f to %.0f), while the time differs (%.0f to %.0f s). ".format(Locale.US, turns.min(), turns.max(), time.min(), time.max()) +
+            "That points to a part that turns with the wheel (tone ring, hub, axle), not to the wiring."
+    }
+
+    /** What the rhythm of the rear left wheel says; null when there is none. */
+    fun rhythm(): String? = oncePerTurn?.takeIf { it.clear }?.let { o ->
+        "RL's signal changes once with every turn of the wheel: %.2f pulses, RR %.2f. ".format(Locale.US, o.rl, o.rr) +
+            (if (o.atOneSpot) "It drops back at one spot, by about %.1f pulses, like a ring with one gap too wide: a crack. ".format(Locale.US, o.jump) else "It rises and falls smoothly, like a ring off centre. ") +
+            "Experimental: a hint, not a proof."
     }
 
     private fun time(s: Double) = "%d min %02d s".format(Locale.US, s.toLong() / 60, s.toLong() % 60)
@@ -103,6 +153,7 @@ data class DriveReport(
 
     private fun seen(): String {
         val problems = mutableListOf<String>()
+        latchedAtStart.forEach { problems += "${WHEELS[it]} already latched at the start" }
         WHEELS.indices.forEach { i ->
             val f = faults.filter { it.wheel == i }
             if (f.isNotEmpty()) {
@@ -142,7 +193,20 @@ class DriveReportBuilder(
     private val minClassifyKmh: Double = 20.0,
     private val straightTolerance: Double = 0.01,
     private val lowSpeedKmh: Double = 10.0,
+    pulsesPerRev: List<Int> = listOf(92, 92, 94, 94),
 ) {
+    /** What a wheel has done since the codes were cleared, or since the start. */
+    private class Way(var clear: Boolean, var fromMs: Long) {
+        var pulses = 0L
+        /** Time without frames whose pulses are not known (yet). */
+        var openMs = 0L
+        var estimatedTurns = 0.0
+    }
+
+    private val ways = arrayOfNulls<Way>(4)
+    private var seenClear = Long.MIN_VALUE
+    private val atStart = mutableListOf<Int>()
+    private val once = OncePerTurn(pulsesPerRev)
     private var frames = 0L
     private var firstT = -1L
     private var lastT = -1L
@@ -178,7 +242,6 @@ class DriveReportBuilder(
     private var maxKmh = 0.0
     private var missedMs = 0L
     private var fastM = 0.0
-    private var frontKmh: Double? = null // the last known
 
     fun onStep(s: SpeedStep, events: List<WheelEvent>, det: FaultDetector) {
         frames++
@@ -187,21 +250,18 @@ class DriveReportBuilder(
             val gap = s.tMs - lastT
             if (gap > 100) gaps++
             longestGap = max(longestGap, gap)
-            if (gap > PAUSE_MS) {
-                missedMs += gap
-                frontKmh = null
-            } else {
-                // The short pause between two windows counts: the ABS module holds a fault that begins in it.
-                s.speeds?.let { frontKmh = (it[FL] + it[FR]) / 2 }
-                frontKmh?.let { if (it >= FAST_KMH) fastM += it / 3.6 * gap / 1000 }
-            }
+            if (s.reset && gap > PAUSE_MS) missedMs += gap
         }
         if (s.reset && frames > 1) resets++
         lastT = s.tMs
+        s.bridge?.let { b -> if (b.ms > PAUSE_MS) missedMs -= b.ms }
+        ways(s, det)
+        once.onStep(s)
 
         for (e in events) when (e.type) {
+            EventType.LATCHED_AT_START -> { atStart += e.wheel; latchedMs[e.wheel] += s.tMs - e.tMs }
             EventType.FAULT_ONSET -> {
-                faults += FaultSummary(e.wheel, e.wallMs, e.speedKmh, e.ratioBefore, null, null)
+                faults += FaultSummary(e.wheel, e.wallMs, e.speedKmh, e.ratioBefore, null, null, since(e))
                 latchedMs[e.wheel] += s.tMs - e.tMs // the confirmation time, from the first frozen frame
                 episodeLatchedMs[e.wheel] = s.tMs - e.tMs
                 pending = null // the held-back frames were the start of the fault
@@ -211,6 +271,8 @@ class DriveReportBuilder(
             EventType.RESUMED -> {
                 val i = faults.indexOfLast { it.wheel == e.wheel && it.latchedS == null }
                 if (i >= 0) faults[i] = faults[i].copy(latchedS = episodeLatchedMs[e.wheel] / 1000.0, afterClear = e.afterClear)
+                // A counter that comes back means that the fault was cleared, by this app or by the ignition.
+                if (ways[e.wheel]?.clear != true) ways[e.wheel] = Way(true, s.tMs)
             }
         }
         if (pending != null && !det.anyPending()) {
@@ -223,14 +285,16 @@ class DriveReportBuilder(
 
         val d = s.deltas
         if (d != null) {
-            distanceM += (calc.metres(d[FL].toLong(), FL) + calc.metres(d[FR].toLong(), FR)) / 2
+            val m = front(d)
+            distanceM += m
+            if (s.speeds != null && (s.speeds[FL] + s.speeds[FR]) / 2 >= FAST_KMH) fastM += m
             val target = when {
                 det.anyLatched() -> null
                 det.anyPending() -> pending ?: Bins().also { pending = it }
                 else -> bins
             }
             val ls = s.longSpeeds
-            if (target != null && ls != null && (ls[FL] + ls[FR]) / 2 >= minClassifyKmh && ls[FR] > 0) {
+            if (target != null && s.counted.all { it } && ls != null && (ls[FL] + ls[FR]) / 2 >= minClassifyKmh && ls[FR] > 0) {
                 val r = ls[FL] / ls[FR]
                 val bin = when {
                     r < 1 - straightTolerance -> target.left
@@ -240,6 +304,9 @@ class DriveReportBuilder(
                 for (i in 0 until 4) bin[i] += d[i].toLong()
             }
         }
+
+        // The speed before and after a short break is about the same.
+        s.bridge?.let { b -> front(b.pulses).let { m -> distanceM += m; if (m / b.ms * 3600 >= FAST_KMH) fastM += m } }
 
         s.speeds?.let { sp ->
             val healthy = (0 until 4).filter { !det.latched(it) }
@@ -254,6 +321,34 @@ class DriveReportBuilder(
                 lowStart = -1
             }
         }
+    }
+
+    private fun front(pulses: IntArray) = (calc.metres(pulses[FL].toLong(), FL) + calc.metres(pulses[FR].toLong(), FR)) / 2
+
+    private fun ways(s: SpeedStep, det: FaultDetector) {
+        val cleared = det.lastClearMs
+        if (cleared != seenClear || ways[0] == null) {
+            // Cleared a while before the recording began: how far the car went since then, nobody knows.
+            val fresh = cleared <= s.tMs && s.tMs - cleared < RECENT_MS && cleared != seenClear
+            for (w in 0 until 4) if (fresh || ways[w] == null) ways[w] = Way(fresh, if (fresh) cleared else s.tMs).also { if (fresh) it.openMs = s.tMs - cleared }
+            seenClear = cleared
+        }
+        for (w in 0 until 4) {
+            val way = ways[w]!!
+            s.deltas?.let { way.pulses += it[w].toLong() }
+            // A wheel also turns uncounted until the module lets it count again, up to a second after the clear.
+            if ((s.reset || !s.counted[w]) && way.fromMs < s.tMs - s.gapMs) way.openMs += s.gapMs
+            s.bridge?.takeIf { it.pulses[w] > 0 && it.ms <= way.openMs }?.let { way.pulses += it.pulses[w].toLong(); way.openMs -= it.ms }
+            if (way.openMs > 0 && s.speeds != null && s.speeds[w] > 0) {
+                way.estimatedTurns += s.speeds[w] / 3.6 * way.openMs / 1000 / calc.circumferenceM
+                way.openMs = 0
+            }
+        }
+    }
+
+    private fun since(e: WheelEvent): Since? = ways[e.wheel]?.let { w ->
+        val turns = calc.turns(w.pulses, e.wheel) + w.estimatedTurns
+        Since(w.clear, (e.tMs - w.fromMs).coerceAtLeast(0) / 1000.0, turns, w.estimatedTurns, turns * calc.circumferenceM / 1000)
     }
 
     fun build(): DriveReport {
@@ -284,12 +379,17 @@ class DriveReportBuilder(
             circumferenceM = calc.circumferenceM,
             missedS = missedMs / 1000.0,
             fastKm = fastM / 1000,
+            latchedAtStart = atStart.toList(),
+            oncePerTurn = once.result(),
         )
     }
 
     private companion object {
-        /** Longer without a frame is time that was not recorded. Between two windows it is up to 0.3 s. */
+        /** Longer without a frame is time that was not recorded, unless its pulses are known afterwards. */
         const val PAUSE_MS = 600L
+
+        /** A code clear this long before the first frame still belongs to the recording. */
+        const val RECENT_MS = 60_000L
 
         /** The faults on this car began at 100 km/h. */
         const val FAST_KMH = 95.0
