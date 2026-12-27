@@ -143,6 +143,8 @@ private fun LiveView(
                 style = MaterialTheme.typography.bodyMedium,
             )
 
+            CurrentSetupRow(vm)
+
             st.promptAbs?.let { FaultBanner(vm, it.message) }
 
             WheelGrid(st)
@@ -332,7 +334,7 @@ private fun ReportView(st: WheelState, onBack: () -> Unit) {
         SectionCard {
             Label(if (st.running) "Drive report (live)" else "Drive report")
             Text(r.verdict(), style = MaterialTheme.typography.titleMedium)
-            listOfNotNull(r.ringFault(), r.sameTurns()).forEach { Text(it, Modifier.padding(top = 6.dp), color = Palette.warn, style = MaterialTheme.typography.bodyMedium) }
+            listOfNotNull(r.ringDetail(), r.sameTurns()).forEach { Text(it, Modifier.padding(top = 6.dp), color = Palette.warn, style = MaterialTheme.typography.bodyMedium) }
         }
         r.rings?.let { SectionCard { RingChart(it) } }
         SectionCard {
@@ -349,7 +351,7 @@ private fun ReportView(st: WheelState, onBack: () -> Unit) {
                 "The full frames are in the session CSV.",
             color = Palette.muted, style = MaterialTheme.typography.labelMedium,
         )
-        BigButton("Share report", { shareText(context, "Wheel speed report", listOfNotNull(r.verdict(), r.ringFault(), r.sameTurns()).joinToString("\n") + "\n\n" + r.toText()) })
+        BigButton("Share report", { shareText(context, "Wheel speed report", listOfNotNull(r.verdict(), r.ringDetail(), r.sameTurns()).joinToString("\n") + "\n\n" + r.toText()) })
         Spacer(Modifier.height(12.dp))
     }
 }

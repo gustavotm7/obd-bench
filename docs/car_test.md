@@ -37,6 +37,8 @@ bottom of the connection page (button at the top right).
 
 ## The rear left ring (a passenger holds the phone)
 
+First **Setup** on the wheel speeds page: sensor, spacer, the air gap you measured, axle or ring. It goes into the log.
+
 Only with a build after 62: that one could stop recording without a word, and took the speed from the arrival of the
 frames.
 

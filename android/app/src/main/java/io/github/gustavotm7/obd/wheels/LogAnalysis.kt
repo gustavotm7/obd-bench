@@ -20,7 +20,7 @@ object LogAnalysis {
     ): LogAnalysisResult {
         val calc = PulseSpeedCalculator(cfg, circumferenceM)
         val det = FaultDetector()
-        val report = DriveReportBuilder(frames.firstOrNull()?.tMs ?: 0, calc, pulsesPerRev = cfg.pulsesPerRev)
+        val report = DriveReportBuilder(frames.firstOrNull()?.tMs ?: 0, calc)
         val events = ArrayList<WheelEvent>()
         val check = FrameCheck(cfg)
         val clears = clearTimesMs.sorted()

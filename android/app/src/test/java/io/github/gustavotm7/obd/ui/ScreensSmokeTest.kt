@@ -1,5 +1,6 @@
 package io.github.gustavotm7.obd.ui
 
+import io.github.gustavotm7.obd.wheels.Setup
 import androidx.activity.compose.setContent
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasText
@@ -85,6 +86,32 @@ class ScreensSmokeTest : ScreenRig() {
             assertTrue("$n on $w × $h: all in view", (f.height + 6.dp) * rows <= h.dp + 1.dp)
             assertTrue("the number fits its tile", f.number * 1.1f <= f.height - 32.dp)
         }
+    }
+
+    /**
+     * What is fitted, on the page where the drive begins. (A window with a field to type in never comes to rest on a wider
+     * simulated screen, and nobody can type in it here: the tour does that on a real Android.)
+     */
+    @Test fun setupNote() {
+        connected()
+        tap("Tools")
+        tap("Wheel speeds")
+        shows("Setup: sensor, spacer, air gap, ring?")
+        tap("Note")
+        shows("Goes into this log and the next ones.")
+        shows("Measured air gap, mm")
+        shot("31-setup")
+        tap("Cancel")
+        rule.runOnUiThread { vm.saveSetup(Setup("new", 0.0, null, "new axle")) }
+        rule.waitForIdle()
+        shows("sensor: new · no spacer · air gap not measured · ring: new axle")
+        vm.logger.flush()
+        assertEquals(vm.setup.value, Setup.read(vm.logger.file.readText()))
+        tap("‹ Tools")
+        tap("Wheel sensor")
+        shows("sensor: new · no spacer")
+        shot("32-wheel-sensor")
+        rule.runOnUiThread { vm.saveSetup(Setup()) }
     }
 
     @Test fun customPidDialogValidates() {

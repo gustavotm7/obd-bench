@@ -216,9 +216,11 @@ private fun AnalyseCard(vm: MainViewModel) {
             an.error?.let { Text(it, color = Palette.bad) }
             an.result?.let { r ->
                 Text("${an.frames} frames", color = Palette.muted)
+                if (an.file != null) SetupRow(an.setup, "What was fitted on this drive. It is added to this log.") { vm.logAnalysis.noteSetup(an, it) }
+                else if (!an.setup.isEmpty) Text(an.setup.text(), color = Palette.muted, style = MaterialTheme.typography.bodySmall)
                 Spacer(Modifier.height(6.dp))
                 Text(r.report.verdict(), style = MaterialTheme.typography.titleMedium)
-                listOfNotNull(r.report.ringFault(), r.report.sameTurns()).forEach { Text(it, Modifier.padding(top = 6.dp), color = Palette.warn, style = MaterialTheme.typography.bodyMedium) }
+                listOfNotNull(r.report.ringDetail(), r.report.sameTurns()).forEach { Text(it, Modifier.padding(top = 6.dp), color = Palette.warn, style = MaterialTheme.typography.bodyMedium) }
                 r.report.rings?.let { Spacer(Modifier.height(10.dp)); RingChart(it) }
                 Spacer(Modifier.height(8.dp))
                 // Before and after a repair: the next log that is analysed stands beside this one.

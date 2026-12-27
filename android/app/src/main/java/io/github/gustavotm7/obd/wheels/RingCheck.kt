@@ -1,5 +1,6 @@
 package io.github.gustavotm7.obd.wheels
 
+import io.github.gustavotm7.obd.vehicles.WheelConfig
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.atan2
@@ -20,6 +21,8 @@ class RingProfile(
     private val otherSide: Double,
     /** Pulses more or less than the other wheels let expect, tooth by tooth over one turn. */
     val teeth: DoubleArray,
+    private val pulsesPerTooth: Int = 2,
+    private val toothSpacingMm: Double? = null,
 ) {
     enum class Shape {
         /** Not far enough yet. */
@@ -48,10 +51,14 @@ class RingProfile(
 
     val bad: Boolean get() = shape == Shape.STEP || shape == Shape.WAVE
 
+    /** How much wider the wide space between two teeth is than the others. Approximate: [GAP_ERROR_MM] either way. */
+    val extraGapMm: Double? get() = if (shape == Shape.STEP && toothSpacingMm != null) abs(step) / pulsesPerTooth * toothSpacingMm else null
+
     companion object {
         /** What a bad ring does shows in 200 m. To call one healthy takes 600 m: the less, the more noise. */
         const val SURE_TURNS = 100.0
         const val FLAT_TURNS = 300.0
+        const val GAP_ERROR_MM = 0.5
     }
 }
 
@@ -62,10 +69,15 @@ class RingProfile(
  * above 30 km/h do. (The pulses must be counted right: a counter unwrapped with 256 instead of 255 steps adds one at
  * every wrap. That moves the place on the ring, and the step smears away.)
  *
+ * It measures the spacing of the teeth, not the air gap to the sensor: on the car it stayed the same with a spacer
+ * under the sensor and without.
+ *
  * On the 2014 Genesis Coupe with the suspected cracked ring, in every drive: rear left 0.35 pulses once per turn with
  * a step of 0.8 to 1.0, all other wheels below 0.06 and 0.2.
  */
-class RingCheck(private val pulsesPerRev: List<Int>) {
+class RingCheck(private val cfg: WheelConfig) {
+    private val pulsesPerRev = cfg.pulsesPerRev
+
     private class Sums(teeth: Int) {
         val re = DoubleArray(ORDERS.size)
         val im = DoubleArray(ORDERS.size)
@@ -178,7 +190,7 @@ class RingCheck(private val pulsesPerRev: List<Int>) {
         return wheels.map { w ->
             val (s, teeth) = m[w.w]
             val near = s.drop(1).sorted()
-            RingProfile(w.w, w.turns, s[0], near[near.size * 95 / 100], m[w.w xor 1].first[0], teeth)
+            RingProfile(w.w, w.turns, s[0], near[near.size * 95 / 100], m[w.w xor 1].first[0], teeth, cfg.pulsesPerTooth, cfg.rearToothSpacingMm.takeIf { w.w >= RL })
         }
     }
 

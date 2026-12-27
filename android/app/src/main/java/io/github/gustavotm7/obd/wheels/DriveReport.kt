@@ -58,8 +58,9 @@ data class DriveReport(
     val circumferenceM: Double,
     /** Within [durationS], time without frames: a fault in it was seen only if it was still there afterwards. */
     val missedS: Double = 0.0,
-    /** Distance at 95 km/h or more. */
+    /** Distance and time at 95 km/h or more. */
     val fastKm: Double = 0.0,
+    val fastS: Double = 0.0,
     /** Why the run ended by itself; null when it was stopped. */
     val endedBy: String? = null,
     /** Wheels already marked invalid when the recording began: an old fault, not one of [faults]. */
@@ -103,6 +104,7 @@ data class DriveReport(
         }
         out += listOf(
             "Latched by ABS module" to WHEELS.indices.joinToString("  ") { "${WHEELS[it]} %.0f s".format(Locale.US, latchedS[it]) },
+            "Above ${shown(FAST_KMH, "km/h")}" to "%.0f s, ".format(Locale.US, fastS) + shown(fastKm, "km", 1),
             "Stalls (< 0.5 s)" to perWheel(stalls),
             "Deviation alarms" to deviations.toString(),
             "Time on straights" to "%.0f s".format(Locale.US, straightS),
@@ -138,16 +140,28 @@ data class DriveReport(
             "That points to a part that turns with the wheel (tone ring, hub, axle), not to the wiring."
     }
 
-    /** What is wrong with a tone ring; null when nothing is, or it is not known yet. */
-    fun ringFault(): String? = rings?.filter { it.bad }?.joinToString(" ") { p ->
+    /** "The RL ring has an uneven gap": the result about the rings, which is another one than that about faults. Null: none is bad, as far as it was measured. */
+    fun ringResult(): String? = rings?.filter { it.bad }?.joinToString(" and ") { "the ${WHEELS[it.wheel]} ring ${if (it.shape == RingProfile.Shape.STEP) "has an uneven gap" else "is off centre"}" }?.ifEmpty { null }
+
+    /** What a bad ring looks like, and what that means. */
+    fun ringDetail(): String? = rings?.filter { it.bad }?.joinToString(" ") { p ->
         val w = WHEELS[p.wheel]
         val rest = rings.filter { it.wheel != p.wheel }.maxOf { abs(it.step) }
         if (p.shape == RingProfile.Shape.STEP) {
-            "$w: one sharp step of %.1f pulses in every turn of the wheel (the others up to %.1f). One gap in the tone ring is too wide, as in a cracked ring.".format(Locale.US, abs(p.step), rest)
+            "$w: one sharp step of %.1f pulses in every turn of the wheel (the others up to %.1f). One space between two teeth is wider than the rest".format(Locale.US, abs(p.step), rest) +
+                (p.extraGapMm?.let { ", by roughly ${shown(it, "mm", 1)} (± ${shown(RingProfile.GAP_ERROR_MM, "mm", 1)})" } ?: "") +
+                ", as in a cracked ring. This is about the teeth, not the air gap: neither the sensor nor a spacer causes it."
         } else {
-            "$w: a smooth wave of %.1f pulses in every turn of the wheel. Its tone ring or hub is off centre.".format(Locale.US, p.once * 2)
+            "$w: a smooth wave of %.1f pulses in every turn of the wheel, as from a ring or hub off centre.".format(Locale.US, p.once * 2)
         }
     }?.ifEmpty { null }
+
+    /** Whether the drive says anything about a fault that comes at speed: null if it does, else what is missing. */
+    fun tooShort(): String? = when {
+        faults.isNotEmpty() || fastKm >= NEEDED_KM -> null
+        fastS < 1 -> "Too short to judge the fault: never above ${shown(FAST_KMH, "km/h")}"
+        else -> "Too short to judge the fault: only ${if (fastS < 60) "%.0f s".format(Locale.US, fastS) else shown(fastKm, "km", 1)} above ${shown(FAST_KMH, "km/h")}"
+    }
 
     /** In a few words, for a list. */
     fun ringState(wheel: Int): String = when (ring(wheel)?.shape) {
@@ -164,6 +178,7 @@ data class DriveReport(
     /** One-line verdict for the top of the report. */
     fun verdict(): String {
         val part = listOfNotNull(
+            tooShort(),
             endedBy?.let { "The recording ended by itself after ${time(durationS)}: $it" },
             if (missedS >= 1) "${time(missedS)} not recorded" else null,
         )
@@ -185,15 +200,25 @@ data class DriveReport(
         val ratio = rlRrStraight
         if (ratio != null && (ratio < 0.98 || ratio > 1.02)) problems += "RL/RR %.3f on straights".format(Locale.US, ratio)
         val ratioText = ratio?.let { ". RL/RR on straights %.3f".format(Locale.US, it) } ?: ""
-        return if (problems.isEmpty()) {
-            if (ratio == null) "No faults seen (not enough straight driving for the RL/RR ratio)" else "No faults seen$ratioText"
-        } else {
-            problems.joinToString(" · ") + if (faults.isNotEmpty()) ratioText else ""
+        val ring = ringResult()
+        return when {
+            // Two results: a drive without a fault does not make a bad ring a good one.
+            ring != null && faults.isEmpty() -> "No fault this drive, but $ring. Not fixed" + (if (problems.isEmpty()) "" else ". " + problems.joinToString(" · ")) + ratioText
+            problems.isEmpty() -> if (ratio == null) "No faults seen (not enough straight driving for the RL/RR ratio)" else "No faults seen$ratioText"
+            else -> problems.joinToString(" · ") + (if (faults.isNotEmpty()) ratioText else "") + (ring?.let { ". " + it.replaceFirstChar(Char::uppercase) } ?: "")
         }
     }
 
     override fun equals(other: Any?) = this === other
     override fun hashCode() = System.identityHashCode(this)
+
+    companion object {
+        /** The faults on this car came mostly above 100 km/h (some also below 70). */
+        const val FAST_KMH = 95.0
+
+        /** So far at that speed without a fault says something. */
+        const val NEEDED_KM = 20.0
+    }
 }
 
 /**
@@ -212,7 +237,6 @@ class DriveReportBuilder(
     private val minClassifyKmh: Double = 20.0,
     private val straightTolerance: Double = 0.01,
     private val lowSpeedKmh: Double = 10.0,
-    pulsesPerRev: List<Int> = listOf(92, 92, 94, 94),
 ) {
     /** What a wheel has done since the codes were cleared, or since the start. */
     private class Way(var clear: Boolean, var fromMs: Long) {
@@ -226,7 +250,7 @@ class DriveReportBuilder(
     private val ways = arrayOfNulls<Way>(4)
     private var seenClear = Long.MIN_VALUE
     private val atStart = mutableListOf<Int>()
-    private val rings = RingCheck(pulsesPerRev)
+    private val rings = RingCheck(calc.cfg)
     private var frames = 0L
     private var firstT = -1L
     private var lastT = -1L
@@ -262,12 +286,13 @@ class DriveReportBuilder(
     private var maxKmh = 0.0
     private var missedMs = 0L
     private var fastM = 0.0
+    private var fastMs = 0L
 
     fun onStep(s: SpeedStep, events: List<WheelEvent>, det: FaultDetector) {
         frames++
         if (firstT < 0) firstT = s.tMs
         if (lastT >= 0) {
-            val gap = s.tMs - lastT
+            val gap = s.gapMs
             if (gap > 100) gaps++
             longestGap = max(longestGap, gap)
             if (s.reset && gap > PAUSE_MS) missedMs += gap
@@ -307,7 +332,7 @@ class DriveReportBuilder(
         if (d != null) {
             val m = front(d)
             distanceM += m
-            if (s.speeds != null && (s.speeds[FL] + s.speeds[FR]) / 2 >= FAST_KMH) fastM += m
+            if (s.speeds != null && (s.speeds[FL] + s.speeds[FR]) / 2 >= DriveReport.FAST_KMH) { fastM += m; fastMs += s.gapMs }
             val target = when {
                 det.anyLatched() -> null
                 det.anyPending() -> pending ?: Bins().also { pending = it }
@@ -326,7 +351,7 @@ class DriveReportBuilder(
         }
 
         // The speed before and after a short break is about the same.
-        s.bridge?.let { b -> front(b.pulses).let { m -> distanceM += m; if (m / b.ms * 3600 >= FAST_KMH) fastM += m } }
+        s.bridge?.let { b -> front(b.pulses).let { m -> distanceM += m; if (m / b.ms * 3600 >= DriveReport.FAST_KMH) { fastM += m; fastMs += b.ms } } }
 
         s.speeds?.let { sp ->
             val healthy = (0 until 4).filter { !det.latched(it) }
@@ -400,6 +425,7 @@ class DriveReportBuilder(
             circumferenceM = calc.circumferenceM,
             missedS = missedMs / 1000.0,
             fastKm = fastM / 1000,
+            fastS = fastMs / 1000.0,
             latchedAtStart = atStart.toList(),
             rings = rings.result(),
         )
@@ -413,9 +439,6 @@ class DriveReportBuilder(
 
         /** A code clear this long before the first frame still belongs to the recording. */
         const val RECENT_MS = 60_000L
-
-        /** The faults on this car began at 100 km/h. */
-        const val FAST_KMH = 95.0
     }
 }
 

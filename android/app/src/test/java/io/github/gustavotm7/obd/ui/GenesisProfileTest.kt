@@ -1,5 +1,6 @@
 package io.github.gustavotm7.obd.ui
 
+import io.github.gustavotm7.obd.wheels.Setup
 import io.github.gustavotm7.obd.report.InspectionReport
 import io.github.gustavotm7.obd.transport.DemoCar
 import io.github.gustavotm7.obd.wheels.Recorded
@@ -72,9 +73,18 @@ class GenesisProfileTest : ScreenRig() {
         rule.waitUntil(30_000) { vm.logAnalysis.state.value.comparison != null }
         rule.waitForIdle()
         tap("Share comparison")
+        // What was fitted, noted later: it is written into that log, and stands first in the comparison.
+        shows("Setup: sensor, spacer, air gap, ring?")
+        rule.runOnUiThread { vm.logAnalysis.noteSetup(vm.logAnalysis.state.value.last!!, Setup("old", 0.0)) }
+        rule.waitForIdle()
+        shows("sensor: old · no spacer · air gap not measured")
+        rule.waitUntil(10_000) { Setup.read(city.readText()) == Setup("old", 0.0) }
+        assertEquals("none" to "1.6 mm", vm.logAnalysis.state.value.comparison!!.rows.first { it.what == "Spacer" }.let { it.before to it.after })
+        assertTrue("not that of the next drives", vm.setup.value.isEmpty)
+        tap("Share comparison")
         shot("w-compared")
         shows("6 RL fault(s) in the later drive, 0 in the earlier one.")
-        shows("The rear left tone ring is still bad")
+        shows("The RL ring has an uneven gap")
         shows("already latched")
 
         val vin = DemoCar.GENESIS.vin

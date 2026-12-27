@@ -171,6 +171,14 @@ Two more real drives with the rear left fault (`testdata/README.md`), and what t
   a fault: 200 m above 30 km/h for a bad ring, 600 m for a healthy one. On the Genesis RL has a step of 0.7 to 1.0 pulses in
   every drive, all other wheels at most 0.2. In the drive report (with a picture), in analysed logs, and live in the C1207 test.
 - **Tyres by the car's own speed:** Calibrate → Read the car's speed, at three steady speeds; from fewer it is "provisional".
+- **Fault and ring are two results.** A drive without a fault does not make a bad ring a good one: "No fault this drive, but the
+  RL ring has an uneven gap. Not fixed." There is no "OK" with a bad ring. A drive with too little above 95 km/h says that it is
+  too short to judge the fault. The step is about the spacing of the teeth: neither sensor, spacer nor air gap is blamed for it.
+  Roughly how wide the gap is comes from the tooth spacing in the car's profile (± 0.5 mm).
+- **Setup note:** sensor, spacer, measured air gap, axle and ring, free text; on the wheel speeds page and in the C1207 test. It goes into the
+  log (`SYS,,setup_…`) and into the next ones until it is changed; for an older log it can be noted under Logs → Analyse. It stands first
+  when two logs are compared. The app recommends no spacer: it asks for the measured air gap.
+- **After the phone has slept** the frames of long ago arrive all at once. What is missing in between counts as not recorded.
 - **Before and after a repair:** Logs → Analyse → Compare with another log. The tone ring comes first: a town drive is enough
   to see whether the new one is good. C1207 still needs the highway.
 - **Long breaks are left out:** minutes without frames are not in the averages, and the way in them is not guessed ("at least").

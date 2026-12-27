@@ -40,7 +40,7 @@ class SpeedStep(
     val windowPulses: LongArray?,
     /** km/h over the last 2 s (at least 0.8 s of it); steadier, for straight or turn, and the deviation. */
     val longSpeeds: DoubleArray?,
-    /** Time since the previous frame by the car's clock; after a break by the phone's. 0 for the first. */
+    /** Time since the previous frame by the car's clock; after a break all that no frame accounts for. 0 for the first. */
     val gapMs: Long,
     val reset: Boolean,
     val bridge: Bridge? = null,
@@ -60,7 +60,7 @@ class SpeedStep(
  * It is known 0.1 s later, from the speeds before and after ([SpeedStep.bridge]). Beyond [BRIDGE_MS] the
  * pulses are lost.
  */
-class PulseSpeedCalculator(private val cfg: WheelConfig, circumferenceM: Double) {
+class PulseSpeedCalculator(val cfg: WheelConfig, circumferenceM: Double) {
     @Volatile var circumferenceM: Double = circumferenceM
     private val pulsesPerRev = cfg.pulsesPerRev
     private val steps = cfg.counterSteps
@@ -119,13 +119,16 @@ class PulseSpeedCalculator(private val cfg: WheelConfig, circumferenceM: Double)
         val d = IntArray(4) { if (both[it]) (counts[it] - prev[it] + steps) % steps else 0 }
         val rate = rates()
         if (!first && both.any { it }) { recent.addLast(Step(d.copyOf(), both)); if (recent.size > RECENT) recent.removeFirst() }
+        // Time that no counted frame accounts for. After the phone has slept, the frames of long ago arrive first, one
+        // right behind the other, and only then those of now: the time that is lost is not the time between two of them.
+        val lost = max(gap, (tMs - base - k * period).roundToLong())
         // 0: nothing fits, so guess nothing.
-        val n = if (first && gap > (if (rate == null) IN_WINDOW_MS else BREAK_MS)) 0 else periods(tMs, d, both, rate, first)
+        val n = if (first && (gap > (if (rate == null) IN_WINDOW_MS else BREAK_MS) || lost > BRIDGE_MS)) 0 else periods(tMs, d, both, rate, first)
         if (n == 0) {
             val by = max(1, ((tMs - base) / period - k).roundToInt())
-            open = if (gap <= BRIDGE_MS) Break(d, both, by, gap, rate) else null
+            open = if (lost <= BRIDGE_MS) Break(d, both, by, lost, rate) else null
             begin(tMs)
-            return SpeedStep(tMs, counts.copyOf(), invalid, both, null, null, null, null, gap, true)
+            return SpeedStep(tMs, counts.copyOf(), invalid, both, null, null, null, null, lost, true)
         }
         k += n
         val late = tMs - base - k * period

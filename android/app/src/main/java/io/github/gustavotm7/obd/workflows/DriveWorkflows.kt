@@ -9,6 +9,7 @@ import io.github.gustavotm7.obd.wheels.DriveReport
 import io.github.gustavotm7.obd.wheels.RL
 import io.github.gustavotm7.obd.wheels.RR
 import io.github.gustavotm7.obd.wheels.RingProfile
+import io.github.gustavotm7.obd.wheels.Setup
 import io.github.gustavotm7.obd.wheels.WheelMonitor
 import io.github.gustavotm7.obd.wheels.WheelState
 import java.io.IOException
@@ -97,7 +98,7 @@ interface AbsAccess {
 }
 
 /** Genesis RL wheel speed sensor (C1207): inspection checklist, codes, highway reproduction drive. */
-class WheelSensorWorkflow(private val wheels: WheelMonitor, private val abs: AbsAccess) : Workflow("Wheel speed sensor (C1207)", listOf("Inspect", "Drive")) {
+class WheelSensorWorkflow(private val wheels: WheelMonitor, private val abs: AbsAccess, private val setup: () -> Setup = { Setup() }) : Workflow("Wheel speed sensor (C1207)", listOf("Inspect", "Drive")) {
     override suspend fun run(): List<Finding> {
         val choice = coroutineScope {
             val codes = async { abs.read() }
@@ -162,7 +163,7 @@ class WheelSensorWorkflow(private val wheels: WheelMonitor, private val abs: Abs
             WheelDrive(
                 faults = r?.faults.orEmpty().drop(onsetsAtStart), fastKm = km95(end),
                 recordedS = (r?.recordedS ?: 0.0) - (before?.recordedS ?: 0.0), missedS = (r?.missedS ?: 0.0) - (before?.missedS ?: 0.0),
-                rlRr = r?.rlRrStraight, endedBy = if (wheels.isRunning) null else end.error, ringFault = r?.ringFault(), ringHealthy = r?.ring(RL)?.shape == RingProfile.Shape.FLAT,
+                rlRr = r?.rlRrStraight, endedBy = if (wheels.isRunning) null else end.error, tooShort = r?.tooShort(), ringResult = r?.ringResult(), ringDetail = r?.ringDetail().orEmpty(), setup = setup(), ringHealthy = r?.ring(RL)?.shape == RingProfile.Shape.FLAT,
                 cleared = cleared, codes = abs.read(), problems = problems,
             ),
         )
@@ -183,7 +184,7 @@ class WheelSensorWorkflow(private val wheels: WheelMonitor, private val abs: Abs
 
     private companion object {
         val CHECKS get() = listOf(
-            Check("Tone ring and air gap", "Through the sensor hole, over one full turn of the hub: a cracked tooth or ring, packed rust, a gap that changes? 47 teeth; $GAP_AND_BOLT."),
+            Check("Tone ring and air gap", "Through the sensor hole, over one full turn of the hub: a cracked tooth or ring, packed rust, uneven spacing? 47 teeth; $GAP_AND_BOLT. Measure the air gap and note it in the setup."),
             Check("Wheel bearing", "No play at 12 and 6 o'clock."),
             Check("Connector and wiring", "Seated and clean, no corrosion; harness along the strut not chafed or pinched."),
         )

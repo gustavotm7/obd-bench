@@ -33,12 +33,16 @@ import io.github.gustavotm7.obd.vehicles.SignalMapping
 import io.github.gustavotm7.obd.vehicles.VehicleProfile
 import io.github.gustavotm7.obd.vehicles.Vehicles
 import io.github.gustavotm7.obd.vin.Brand
+import io.github.gustavotm7.obd.wheels.Setup
 import io.github.gustavotm7.obd.wheels.WheelMonitor
 import java.io.File
 import java.util.Locale
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
 /** App-wide singletons. Created once per process, so the adapter link survives screen changes. */
@@ -51,6 +55,19 @@ class AppGraph(app: Application) {
         val saved = Units.entries.firstOrNull { it.name == prefs.getString("units", null) }
         saveUnits(saved ?: if (prefs.all.isEmpty()) Units.of(country(app)) else Units.METRIC)
     }
+
+    private val _setup = MutableStateFlow(Setup())
+
+    /** What is fitted at the wheel now, noted by the user. It goes into every log with a drive, until it is changed. */
+    val setup: StateFlow<Setup> = _setup.asStateFlow()
+
+    fun saveSetup(s: Setup) {
+        prefs.edit().putString("setup_${profile.id}", s.rows(0).joinToString("\n")).apply()
+        _setup.value = s
+        logger.add(s.rows(System.currentTimeMillis()))
+    }
+
+    private fun savedSetup() = Setup.read(prefs.getString("setup_${profile.id}", "").orEmpty())
 
     /** Files and texts that are shared contain the VIN. Off unless the user wants it. */
     val shareVin = PrefToggle(prefs, "share_vin", false)
@@ -101,7 +118,10 @@ class AppGraph(app: Application) {
         reconnect = { controllers.connection.again() },
         carSpeed = { obd.readLive(listOf(0x0D))[0x0D]?.value },
         // Not allowed from the background; then it runs as long as the app is open.
-        onStart = { runCatching { WheelService.start(app) }.onFailure { logger.log(Source.SYS, name = "foreground_service_failed", rawHex = it.text) } },
+        onStart = {
+            if (!setup.value.isEmpty) logger.add(setup.value.rows(System.currentTimeMillis()))
+            runCatching { WheelService.start(app) }.onFailure { logger.log(Source.SYS, name = "foreground_service_failed", rawHex = it.text) }
+        },
     )
     val obd: ObdService = ObdService(
         session, logger, Vehicles.AnyCar,
@@ -187,6 +207,7 @@ class AppGraph(app: Application) {
         modules.profile = p
         wheels.use(p, circumferenceM)
         CustomPids.all = savedPids()
+        _setup.value = savedSetup()
         controllers.vehicleChanged()
     }
 
@@ -203,6 +224,7 @@ class AppGraph(app: Application) {
         val brand = ScanPlan.brandFor(Brand.OTHER, profile)
         DtcDescriptions.useFor(brand, codeList(brand))
         CustomPids.all = savedPids()
+        _setup.value = savedSetup()
         logger.log(
             Source.SYS,
             name = "app_start",

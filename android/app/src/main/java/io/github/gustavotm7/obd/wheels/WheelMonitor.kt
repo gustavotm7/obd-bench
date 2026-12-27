@@ -134,7 +134,7 @@ class WheelMonitor(
     /** Waits for a run that was told to stop; it ends with its current window. */
     suspend fun awaitStopped() { if (!keepRunning) join() }
 
-    private fun newReport(startWall: Long) = DriveReportBuilder(startWall, calc, pulsesPerRev = cfg.pulsesPerRev)
+    private fun newReport(startWall: Long) = DriveReportBuilder(startWall, calc)
     private fun config() = profile.wheels ?: WheelConfig("000", listOf(0, 1, 2, 3), listOf(1, 1, 1, 1), 1, 2.0)
 
     /** Another car. A run on the last one ends first. */

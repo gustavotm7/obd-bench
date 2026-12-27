@@ -88,6 +88,7 @@ class GarbledDriveTest {
         val other = city.mapIndexed { n, f -> RecordedFrame(f.tMs, f.data.copyOf().also { it[7] = n * 17 and 0xFF }, f.raw) }
         val r = LogAnalysis.analyse(other, cfg, 2.0).report
         assertTrue("${r.frames}", r.frames > city.size - 100)
-        assertEquals("No faults seen", r.verdict().substringBefore('.'))
+        assertEquals(0, r.faults.size)
+        assertTrue(r.verdict(), r.verdict().startsWith("No fault this drive, but the RL ring has an uneven gap. Not fixed."))
     }
 }

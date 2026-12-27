@@ -66,7 +66,7 @@ fun sevLabel(s: Severity) = when (s) {
 
 /** One guided test on one page: what to do now with the live value, the steps below it, then the result. */
 @Composable
-fun WorkflowScreen(wf: Workflow, tool: Tool, onClose: () -> Unit, onRestart: () -> Unit) {
+fun WorkflowScreen(wf: Workflow, tool: Tool, onClose: () -> Unit, onRestart: () -> Unit, above: @Composable () -> Unit = {}) {
     val st by wf.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
     KeepScreenOn(!st.done)
@@ -78,6 +78,7 @@ fun WorkflowScreen(wf: Workflow, tool: Tool, onClose: () -> Unit, onRestart: () 
             Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
+            if (!st.done) above()
             when {
                 st.error != null -> SectionCard {
                     Text("Stopped", color = Palette.bad, style = MaterialTheme.typography.titleMedium)

@@ -2,8 +2,10 @@ package io.github.gustavotm7.obd.workflows
 
 import io.github.gustavotm7.obd.wheels.FaultSummary
 import io.github.gustavotm7.obd.wheels.RL
+import io.github.gustavotm7.obd.wheels.Setup
 import io.github.gustavotm7.obd.wheels.Since
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -63,7 +65,7 @@ class Analysis2Test {
     @Test fun wheelDrive() {
         val f = WheelDriveAnalysis.evaluate(WheelDrive(listOf(fault(104.0)), 12.0, 45.0, cleared = true, codes = listOf("C1207" to "Status F8")))
         assertEquals("RL fault reproduced at 104 km/h", f.first().title)
-        assertTrue(f.first().detail, "318 wheel turns since the clear" in f.first().detail && "suspect the tone ring" in f.first().detail && "49600-2M400" in f.first().detail)
+        assertTrue(f.first().detail, "318 wheel turns since the clear" in f.first().detail && "Measure the air gap" in f.first().detail && "49600-2M400" in f.first().detail)
         assertTrue("the byte as it is", f.any { it.title == "ABS code C1207" && it.detail == "Status F8" })
         assertTrue("seconds for a short one", f.any { it.title == "45 s recorded" })
         // It also failed at 69 km/h: any speed counts.
@@ -75,19 +77,45 @@ class Analysis2Test {
     @Test fun whenItIsFixed() {
         fun first(d: WheelDrive) = WheelDriveAnalysis.evaluate(d).first()
         assertEquals("No fault in 35.0 km above 95 km/h: this looks fixed", first(fixed).title)
-        fun but(fastKm: Double = 35.0, rlRr: Double? = 1.0, cleared: Boolean = true, codes: List<Pair<String, String>>? = emptyList(), ringFault: String? = null) =
-            first(WheelDrive(emptyList(), fastKm, 3600.0, rlRr = rlRr, cleared = cleared, codes = codes, ringFault = ringFault))
-        assertEquals("an hour of town is no proof", "Only 3.0 km above 95 km/h (needs 20 km).", but(fastKm = 3.0).detail)
+        fun but(fastKm: Double = 35.0, rlRr: Double? = 1.0, cleared: Boolean = true, codes: List<Pair<String, String>>? = emptyList(), ring: String? = null, tooShort: String? = null) =
+            first(WheelDrive(emptyList(), fastKm, 3600.0, rlRr = rlRr, cleared = cleared, codes = codes, ringResult = ring, ringDetail = if (ring == null) "" else "RL: one sharp step.", tooShort = tooShort))
+        assertEquals("an hour of town is no proof", "Too short to judge the fault: only 2 s above 95 km/h (needs 20 km).", but(tooShort = "Too short to judge the fault: only 2 s above 95 km/h").detail)
         assertEquals("Left / right is 0.970 on straights (needs 0.99 to 1.01).", but(rlRr = 0.97).detail)
         assertEquals("Not enough straight road to compare left and right.", but(rlRr = null).detail)
         assertEquals("The codes were not cleared before.", but(cleared = false).detail)
         assertEquals("The ABS codes could not be read.", but(codes = null).detail)
-        for (d in listOf(but(fastKm = 3.0), but(rlRr = 0.97), but(rlRr = null), but(cleared = false), but(codes = null))) assertEquals(Severity.WARN to "No fault, but not proven fixed", d.severity to d.title)
+        for (d in listOf(but(tooShort = "Too short"), but(rlRr = 0.97), but(rlRr = null), but(cleared = false), but(codes = null))) assertEquals(Severity.WARN to "No fault, but not proven fixed", d.severity to d.title)
         assertEquals("The fault came back: C1207 is stored again", but(codes = listOf("C1207" to "Status E8")).title)
         assertEquals("another code is another matter", Severity.WARN, but(codes = listOf("C1513" to "Status 20")).severity)
-        assertEquals("a bad ring comes before \"fixed\", also without a fault", Severity.BAD to "A tone ring is not whole", but(ringFault = "RL: one sharp step.").let { it.severity to it.title })
-        val healthy = WheelDriveAnalysis.evaluate(WheelDrive(emptyList(), 1.0, 90.0, rlRr = 1.0, cleared = true, codes = emptyList(), ringHealthy = true))
-        assertTrue(healthy.any { it.severity == Severity.OK && it.title == "The rear left tone ring is healthy" } && healthy.first().title == "No fault, but not proven fixed")
+        val healthy = WheelDriveAnalysis.evaluate(WheelDrive(emptyList(), 1.0, 90.0, rlRr = 1.0, cleared = true, codes = emptyList(), ringHealthy = true, tooShort = "Too short"))
+        assertTrue(healthy.any { it.severity == Severity.OK && it.title == "The RL ring is healthy" } && healthy.first().title == "No fault, but not proven fixed")
+    }
+
+    /** "No fault" and "healthy ring" are two results. With a bad ring nothing is OK, however long and fast the drive was. */
+    @Test fun aBadRingIsNeverOk() {
+        val ring = "the RL ring has an uneven gap"
+        for (d in listOf(
+            WheelDrive(emptyList(), 35.0, 1500.0, rlRr = 1.0, cleared = true, codes = emptyList(), ringResult = ring, ringDetail = "One space is wider."),
+            WheelDrive(emptyList(), 0.1, 270.0, rlRr = 1.0, cleared = true, codes = emptyList(), ringResult = ring, ringDetail = "One space is wider.", tooShort = "Too short to judge the fault: only 2 s above 95 km/h", setup = Setup("new", 0.0)),
+        )) {
+            val f = WheelDriveAnalysis.evaluate(d)
+            assertEquals(Severity.BAD to "No fault this drive, but the RL ring has an uneven gap. Not fixed.", f.first().severity to f.first().title)
+            assertTrue(f.toString(), f.none { it.severity == Severity.OK })
+            // It is about the teeth: nobody is sent to the sensor, the spacer or the air gap.
+            assertTrue(f.toString(), f.none { x -> listOf("air gap from sensor", "Measure", "suspect").any { it in x.detail } })
+        }
+        val both = WheelDriveAnalysis.evaluate(WheelDrive(listOf(fault(116.0)), 1.0, 60.0, ringResult = ring, ringDetail = "One space is wider."))
+        assertEquals(listOf("RL fault reproduced at 116 km/h", "The RL ring has an uneven gap"), both.filter { it.severity == Severity.BAD }.map { it.title })
+        assertTrue(both.first().detail, both.first().detail.endsWith("The ring explains it, see below."))
+    }
+
+    /** The air gap counts as the user measured it; the app recommends no spacer. */
+    @Test fun theMeasuredAirGap() {
+        fun detail(s: Setup) = WheelDriveAnalysis.evaluate(WheelDrive(listOf(fault(116.0)), 1.0, 60.0, setup = s)).first().detail
+        assertTrue("Measure the air gap from sensor to ring" in detail(Setup("new", 1.6)))
+        assertTrue("1.1 mm, is right: suspect the tone ring" in detail(Setup("new", 1.6, 1.1)))
+        assertTrue("2.1 mm, is outside the shop manual's 0.5–1.5 mm" in detail(Setup("new", 0.0, 2.1)))
+        for (s in listOf(Setup(), Setup("new", 1.6), Setup("new", 0.0, 2.1))) assertFalse("spacer" in detail(s))
     }
 
     @Test fun driveCycleHints() {

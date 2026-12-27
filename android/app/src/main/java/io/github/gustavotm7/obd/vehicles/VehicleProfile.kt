@@ -55,6 +55,8 @@ data class WheelConfig(
     val invalidValue: Int? = null,
     /** The car sends a frame every so many ms, whenever it may arrive at the phone. */
     val framePeriodMs: Int = 20,
+    /** From one tooth of the rear rings to the next, along the ring. For an estimate only. */
+    val rearToothSpacingMm: Double? = null,
 ) {
     val pulsesPerRev: List<Int> get() = teeth.map { it * pulsesPerTooth }
 }
@@ -89,6 +91,7 @@ object Vehicles {
             // big with 256 (five logs, 20,000 wraps). FF is the ABS module's "invalid", until the code is cleared.
             counterSteps = 255,
             invalidValue = 0xFF,
+            rearToothSpacingMm = 5.5, // from the owner's 3D scan of the ring
         ),
     )
 

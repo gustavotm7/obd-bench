@@ -79,7 +79,7 @@ class WorkflowController(
         WorkflowId.WARM_UP -> WarmUpWorkflow(g.obd)
         WorkflowId.TURBO_PULL -> TurboPullWorkflow(g.obd, g.profile)
         WorkflowId.READINESS -> ReadinessDriveWorkflow(g.obd)
-        WorkflowId.WHEEL_SENSOR -> WheelSensorWorkflow(g.wheels, abs)
+        WorkflowId.WHEEL_SENSOR -> WheelSensorWorkflow(g.wheels, abs) { g.setup.value }
     }
 
     /** The ABS module as the car page sees it, so that both always show the same codes. */

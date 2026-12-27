@@ -1,6 +1,7 @@
 package io.github.gustavotm7.obd.log
 
 import io.github.gustavotm7.obd.track.Fix
+import io.github.gustavotm7.obd.wheels.Setup
 
 /**
  * One recorded wheel frame: time in ms (from the log), data bytes and their hex text. [startsWindow]: the first
@@ -8,8 +9,8 @@ import io.github.gustavotm7.obd.track.Fix
  */
 class RecordedFrame(val tMs: Long, val data: IntArray, val raw: String, val startsWindow: Boolean = false)
 
-/** A log with its wheel frames and the times when the ABS codes were cleared. */
-data class RecordedDrive(val name: String, val frames: List<RecordedFrame>, val clears: List<Long>)
+/** A log with its wheel frames, the times when the ABS codes were cleared, and what was fitted. */
+data class RecordedDrive(val name: String, val frames: List<RecordedFrame>, val clears: List<Long>, val setup: Setup = Setup())
 
 /**
  * Reads CAN frames for one ID from a recorded log, in any of these forms:

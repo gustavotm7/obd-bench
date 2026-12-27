@@ -27,12 +27,23 @@ class CompareAndCalibrateTest {
         val worse = DriveComparison(night, city)
         assertEquals(city, worse.before)
         assertEquals(DriveComparison.Outcome.STILL_THERE, worse.outcome)
-        assertTrue(worse.verdict, worse.verdict.startsWith("The rear left tone ring is still bad (before: step of 0.") && worse.verdict.endsWith("6 RL fault(s) in the later drive, 0 in the earlier one."))
+        assertTrue(worse.verdict, worse.verdict.startsWith("6 RL fault(s) in the later drive, 0 in the earlier one. The RL ring has an uneven gap (before: step of 0.") && worse.verdict.endsWith("Not fixed."))
         assertTrue(worse.toText(), "Turns to the fault: — → 310, 3" in worse.toText() && "At the start: fine → already latched" in worse.toText())
 
         // The city drive as if after the repair: no fault, but the ring still shows. That is no repair.
         val same = DriveComparison(night, city.copy(startWallMs = night.startWallMs + 1))
         assertEquals(same.verdict, DriveComparison.Outcome.STILL_THERE, same.outcome)
+        assertTrue(same.verdict, same.verdict.startsWith("No fault in the later drive, but the RL ring has an uneven gap (before: step of 0.") && same.verdict.endsWith("Not fixed."))
+
+        // With the spacer and without: the setups stand first, and the step is the same.
+        fun drive(n: String) = Recorded.analyse(n).report to Setup.read(Recorded.text(n))
+        val (withSpacer, s1) = drive("genesis_20261222_123527.csv.gz")
+        val (without, s2) = drive("genesis_20261226_180853.csv.gz")
+        val c = DriveComparison(without, withSpacer, s2, s1)
+        println(c.toText())
+        assertEquals(listOf("Sensor", "Spacer", "Axle / ring", "Tone ring RL", "Extra gap, approx."), c.rows.take(5).map { it.what })
+        assertEquals("1.6 mm" to "none", c.rows[1].before to c.rows[1].after)
+        assertEquals(c.verdict, DriveComparison.Outcome.STILL_THERE, c.outcome)
 
         // A new axle, through town: the ring is judged at once, the highway is still to come.
         val b = Bench()
@@ -40,7 +51,7 @@ class CompareAndCalibrateTest {
         val town = b.report.build().copy(startWallMs = night.startWallMs + 1)
         val good = DriveComparison(night, town)
         assertEquals(good.verdict, DriveComparison.Outcome.RING_GOOD, good.outcome)
-        assertTrue(good.verdict, "tone ring is healthy (before: step of 0." in good.verdict && "20 km above 95 km/h (so far 0.0 km)" in good.verdict && "no C1207" in good.verdict)
+        assertTrue(good.verdict, "The RL ring is healthy (before: step of 0." in good.verdict && "Too short to judge the fault: never above 95 km/h (needs 20 km)." in good.verdict && "Read the ABS codes" in good.verdict)
         assertEquals(DriveComparison.Outcome.FIXED, DriveComparison(night, town.copy(fastKm = 21.0)).outcome)
 
         val short = Bench().apply { drive(20.0, kmh4(50.0)) }.report.build().copy(startWallMs = night.startWallMs + 1)

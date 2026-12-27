@@ -17,6 +17,7 @@ import io.github.gustavotm7.obd.transport.ClassicTransport
 import io.github.gustavotm7.obd.transport.DemoCar
 import io.github.gustavotm7.obd.transport.DemoTransport
 import io.github.gustavotm7.obd.transport.Transport
+import io.github.gustavotm7.obd.wheels.Setup
 import io.github.gustavotm7.obd.transport.WifiTransport
 import java.io.File
 import kotlinx.coroutines.Job
@@ -180,7 +181,7 @@ class ConnectionController(private val g: AppGraph, private val app: Application
     private fun replay(read: () -> RecordedDrive) {
         stopScan()
         g.scope.launch {
-            val (name, raw, _) = read()
+            val (name, raw) = read()
             if (raw.isEmpty()) {
                 _replayError.value = "No $frameId frames found in $name"
                 return@launch
@@ -193,7 +194,7 @@ class ConnectionController(private val g: AppGraph, private val app: Application
     }
 
     private val frameId get() = g.profile.wheels?.canId ?: "4B1"
-    private fun drive(name: String, text: String) = RecordedDrive(name, LogReader.readFrames(text, frameId), g.profile.absRequestId?.let { LogReader.readClears(text, it) }.orEmpty())
+    private fun drive(name: String, text: String) = RecordedDrive(name, LogReader.readFrames(text, frameId), g.profile.absRequestId?.let { LogReader.readClears(text, it) }.orEmpty(), Setup.read(text))
 
     private fun sessionText(f: File): String {
         g.logger.flush()

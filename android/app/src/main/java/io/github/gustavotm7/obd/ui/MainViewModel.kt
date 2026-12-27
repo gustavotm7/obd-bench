@@ -11,6 +11,7 @@ import io.github.gustavotm7.obd.graph
 import io.github.gustavotm7.obd.obd.ObdService
 import io.github.gustavotm7.obd.util.Units
 import io.github.gustavotm7.obd.vehicles.VehicleProfile
+import io.github.gustavotm7.obd.wheels.Setup
 import java.io.File
 import java.util.Locale
 import kotlinx.coroutines.Dispatchers
@@ -105,6 +106,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     val supply get() = g.obd.supply
     val shareVin get() = g.shareVin
+    val setup get() = g.setup
+    fun saveSetup(s: Setup) = g.saveSetup(s)
 
     /** Battery voltage for the top bar: from connecting, or better since. */
     fun batteryText(info: AdapterInfo, s: ObdService.Supply?): String =

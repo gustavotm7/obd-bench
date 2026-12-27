@@ -30,6 +30,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import io.github.gustavotm7.obd.control.WorkflowId
 import io.github.gustavotm7.obd.BuildConfig
 import io.github.gustavotm7.obd.elm.SessionState
 
@@ -46,7 +47,7 @@ fun ToolsScreen(vm: MainViewModel, onConnect: () -> Unit, onClosed: () -> Unit) 
     val test = running
     val open = page
     when {
-        test != null -> WorkflowScreen(test.workflow, Tools.of(test.id), onClose = close, onRestart = { vm.workflows.start(test.id) })
+        test != null -> WorkflowScreen(test.workflow, Tools.of(test.id), onClose = close, onRestart = { vm.workflows.start(test.id) }) { if (test.id == WorkflowId.WHEEL_SENSOR) CurrentSetupRow(vm) }
         open != null -> Column(Modifier.fillMaxSize()) {
             val t = Tools.of(open)
             BackRow("‹ Tools", t.label, t.help, close)
