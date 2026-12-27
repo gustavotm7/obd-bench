@@ -25,6 +25,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
@@ -41,13 +42,17 @@ fun ToolsScreen(vm: MainViewModel, onConnect: () -> Unit, onClosed: () -> Unit) 
     val running by vm.workflows.running.collectAsStateWithLifecycle()
     val session by vm.session.state.collectAsStateWithLifecycle()
     val connected = session is SessionState.Ready
+    val context = LocalContext.current
     val close = { vm.closeTool(); onClosed() }
     BackHandler(enabled = page != null || running != null, onBack = close)
 
     val test = running
     val open = page
     when {
-        test != null -> WorkflowScreen(test.workflow, Tools.of(test.id), onClose = close, onRestart = { vm.workflows.start(test.id) }) { if (test.id == WorkflowId.WHEEL_SENSOR) CurrentSetupRow(vm) }
+        test != null -> WorkflowScreen(
+            test.workflow, Tools.of(test.id), onClose = close, onRestart = { vm.workflows.start(test.id) },
+            onShare = { shareResult(context, test.workflow.title, Tools.of(test.id).label, it, vm.logger.file, test.fromMs, test.toMs ?: System.currentTimeMillis()) },
+        ) { if (test.id == WorkflowId.WHEEL_SENSOR) CurrentSetupRow(vm) }
         open != null -> Column(Modifier.fillMaxSize()) {
             val t = Tools.of(open)
             BackRow("‹ Tools", t.label, t.help, close)

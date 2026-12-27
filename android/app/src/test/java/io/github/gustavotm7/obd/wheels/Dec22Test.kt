@@ -1,6 +1,7 @@
 package io.github.gustavotm7.obd.wheels
 
 import io.github.gustavotm7.obd.log.LogReader
+import io.github.gustavotm7.obd.log.RecordedDrive
 import io.github.gustavotm7.obd.vehicles.Vehicles
 import java.io.File
 import java.util.zip.GZIPInputStream
@@ -15,9 +16,12 @@ object Recorded {
 
     fun text(name: String): String = File(dir, name).let { f -> if (f.extension == "gz") GZIPInputStream(f.inputStream()).use { it.readBytes().decodeToString() } else f.readText() }
 
+    /** Each of these logs is one drive, also where the recording was stopped and started again, or the phone slept. */
+    fun drive(name: String): RecordedDrive = LogReader.readDrives(text(name).lineSequence(), absRequest = "7D1").single()
+
     fun analyse(name: String, clears: List<Long>? = null): LogAnalysisResult {
-        val t = text(name)
-        return LogAnalysis.analyse(LogReader.readFrames(t), Vehicles.GenesisBK2.wheels!!, 2.0, clears ?: LogReader.readClears(t, "7D1"))
+        val d = drive(name)
+        return LogAnalysis.analyse(d.frames, Vehicles.GenesisBK2.wheels!!, 2.0, clears ?: d.clears)
     }
 }
 
@@ -95,9 +99,9 @@ class Dec22Test {
 
     /** What the owner noted about the three drives is in the logs. */
     @Test fun setups() {
-        assertEquals(Setup("new", 1.6, null, "suspected cracked tone ring"), Setup.read(Recorded.text("genesis_20261222_123527.csv.gz")))
-        assertEquals("sensor: new · no spacer · air gap not measured · ring: suspected cracked tone ring", Setup.read(Recorded.text("genesis_20261226_180853.csv.gz")).text())
-        assertTrue(Setup.read(Recorded.text("genesis_4b1_city_clean.csv")).isEmpty)
+        assertEquals(Setup("new", 1.6, null, "suspected cracked tone ring"), Recorded.drive("genesis_20261222_123527.csv.gz").setup)
+        assertEquals("sensor: new · no spacer · air gap not measured · ring: suspected cracked tone ring", Recorded.drive("genesis_20261226_180853.csv.gz").setup.text())
+        assertTrue(Recorded.drive("genesis_4b1_city_clean.csv").setup.isEmpty)
     }
 
     /** The rear left ring shows in every drive, the one without a fault included; no other wheel has anything like it. */
@@ -120,6 +124,51 @@ class Dec22Test {
             // Step / 2 × 5.5 mm: the owner reckons roughly 2.5 mm.
             assertEquals(name, 2.4, rl.extraGapMm!!, 0.55)
             assertTrue(r.ringDetail()!!, "RL: one sharp step of " in r.ringDetail()!! && "by roughly 2." in r.ringDetail()!!.replace("roughly 1.9", "roughly 2.") && "(± 0.5 mm)" in r.ringDetail()!! && "neither the sensor nor a spacer causes it" in r.ringDetail()!!)
+        }
+    }
+
+    /**
+     * Short drives: the real ones in pieces of 100 to 300 turns. The cracked ring is a crack in each piece that says
+     * anything, and with a ring off centre in its place it is that. No other wheel is ever called bad.
+     */
+    @Test fun shortPiecesTellTheSame() {
+        val cfg = Vehicles.GenesisBK2.wheels!!
+        for (offCentre in listOf(false, true)) {
+            val shapes = sortedMapOf<RingProfile.Shape, Int>()
+            val chance = java.util.Random(1)
+            for (name in listOf("genesis_20261226_180853.csv.gz", "genesis_20261222_123527.csv.gz", "genesis_20261222_232630.csv.gz", "genesis_4b1_highway_faults.csv", "genesis_4b1_city_clean.csv")) for (turns in listOf(100, 200, 300)) {
+                val calc = PulseSpeedCalculator(cfg, 2.0)
+                val plain = PulseSpeedCalculator(cfg, 2.0)
+                var check = RingCheck(cfg)
+                var way = 0L
+                var shown = 0L
+                var last = -1
+                Recorded.drive(name).frames.forEachIndexed { n, f ->
+                    if (f.startsWindow) calc.windowStarts()
+                    val c = f.data.copyOf(4)
+                    if (offCentre) {
+                        // It turns like the rear right one, half a pulse ahead on one side of the turn and behind on the other. Where
+                        // between two pulses the wheel stands when the frame is sent is chance.
+                        // Where frames are missing the counter may have gone round more than once: the calculation knows.
+                        if (f.startsWindow) plain.windowStarts()
+                        way += plain.onFrame(f.tMs, c.copyOf()).deltas?.get(RR) ?: if (last < 0) 0 else (c[RR] - last + 255) % 255
+                        last = c[RR]
+                        shown = maxOf(shown, (way + 1 + chance.nextDouble() + 0.5 * Math.sin(2 * Math.PI * way / 94)).toLong())
+                        c[RL] = Math.floorMod(shown + c[RR] - way, 255L).toInt()
+                    }
+                    check.onStep(calc.onFrame(f.tMs, c))
+                    val r = if (n % 25 == 0) check.result() else null
+                    if (r != null && r[RL].turns >= turns) {
+                        shapes.merge(r[RL].shape, 1, Int::plus)
+                        assertTrue("$name at $n: " + r.joinToString { "${WHEELS[it.wheel]} ${it.shape} ${it.once} ${it.background}" }, r.none { it.wheel != RL && it.bad })
+                        check = RingCheck(cfg)
+                    }
+                }
+            }
+            println("PIECES off centre $offCentre: $shapes")
+            val right = if (offCentre) RingProfile.Shape.WAVE else RingProfile.Shape.STEP
+            assertTrue("$shapes", (shapes[right] ?: 0) > if (offCentre) 20 else 60)
+            assertTrue("$shapes", shapes.keys.all { it == right || it == RingProfile.Shape.UNKNOWN })
         }
     }
 

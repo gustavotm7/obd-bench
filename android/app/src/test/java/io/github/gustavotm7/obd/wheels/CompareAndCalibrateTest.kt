@@ -36,7 +36,7 @@ class CompareAndCalibrateTest {
         assertTrue(same.verdict, same.verdict.startsWith("No fault in the later drive, but the RL ring has an uneven gap (before: step of 0.") && same.verdict.endsWith("Not fixed."))
 
         // With the spacer and without: the setups stand first, and the step is the same.
-        fun drive(n: String) = Recorded.analyse(n).report to Setup.read(Recorded.text(n))
+        fun drive(n: String) = Recorded.analyse(n).report to Recorded.drive(n).setup
         val (withSpacer, s1) = drive("genesis_20261222_123527.csv.gz")
         val (without, s2) = drive("genesis_20261226_180853.csv.gz")
         val c = DriveComparison(without, withSpacer, s2, s1)

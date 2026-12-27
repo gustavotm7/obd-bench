@@ -168,7 +168,7 @@ Two more real drives with the rear left fault (`testdata/README.md`), and what t
   turns while the time differs, the report points to a part that turns with the wheel.
 - **One wheel turn: is the tone ring whole?** Each wheel's signal, laid over one turn tooth by tooth: one sharp step is a gap too
   wide, as in a cracked ring; a smooth wave is a ring or hub off centre; flat is healthy. It shows in any normal drive, without
-  a fault: 200 m above 30 km/h for a bad ring, 600 m for a healthy one. On the Genesis RL has a step of 0.7 to 1.0 pulses in
+  a fault: 200 m above 30 km/h for a crack, 600 m for a healthy ring or one off centre. On the Genesis RL has a step of 0.7 to 1.0 pulses in
   every drive, all other wheels at most 0.2. In the drive report (with a picture), in analysed logs, and live in the C1207 test.
 - **Tyres by the car's own speed:** Calibrate → Read the car's speed, at three steady speeds; from fewer it is "provisional".
 - **Fault and ring are two results.** A drive without a fault does not make a bad ring a good one: "No fault this drive, but the
@@ -176,10 +176,21 @@ Two more real drives with the rear left fault (`testdata/README.md`), and what t
   too short to judge the fault. The step is about the spacing of the teeth: neither sensor, spacer nor air gap is blamed for it.
   Roughly how wide the gap is comes from the tooth spacing in the car's profile (± 0.5 mm).
 - **Setup note:** sensor, spacer, measured air gap, axle and ring, free text; on the wheel speeds page and in the C1207 test. It goes into the
-  log (`SYS,,setup_…`) and into the next ones until it is changed; for an older log it can be noted under Logs → Analyse. It stands first
+  log (`SYS,,setup_…`) and into the next ones until it is changed; for an older drive it can be noted under Logs → Analyse. It stands first
   when two logs are compared. The app recommends no spacer: it asks for the measured air gap.
+- **Each drive by itself.** A log lasts as long as the app does, so the drives before and after a repair may be in the same one. A new
+  drive begins after 5 minutes without a frame, or when something else was fitted; short stops are one drive. Before, all of them
+  were judged as one: a good new ring would have shown as half a bad one. A log with several drives shows them as buttons, and two of
+  them can be compared. A setup noted later is a row with the start of the drive as its ID (`SYS,<start>,setup_…`).
+- **Hours of recording.** Logs are read line by line, the wake lock is renewed as long as it records (it ended after 4 hours), and the
+  ring check takes its angles from a table. On every push the tour records for a minute on a real Android in its deepest power
+  saving, screen off, and looks for holes in the log.
+- **Share sends the data with the result.** Guided tests, wheel report and analysed drives: the text, and a CSV with only the rows of
+  that test or drive. No new button.
+- **Crack or off centre** is told by the shape over all teeth, no longer by the biggest step alone: on short drives a few noisy teeth
+  could turn a crack into "off centre" (3 of 74 pieces of the real drives, now none).
 - **After the phone has slept** the frames of long ago arrive all at once. What is missing in between counts as not recorded.
-- **Before and after a repair:** Logs → Analyse → Compare with another log. The tone ring comes first: a town drive is enough
+- **Before and after a repair:** Logs → Analyse → Compare → the other drive. The tone ring comes first, both drives in one picture: a town drive is enough
   to see whether the new one is good. C1207 still needs the highway.
 - **Long breaks are left out:** minutes without frames are not in the averages, and the way in them is not guessed ("at least").
 - **The VIN stays out of what you share:** logs, texts, reports and the PDF, and the Bluetooth address too. A switch (connection
@@ -738,7 +749,7 @@ Includes the results of real-car testing (`docs/obd_app_plan.md` has the updated
   codes in the app.
 - **Replay and analysis of recorded logs:** "Replay a log file" (Connect tab) plays the 4B1 frames
   of a CSV (this app's or the web tool's) through the demo adapter at their recorded timing, so the
-  whole UI runs on a real drive. "Analyse a log file" (Log tab) runs a CSV through the same fault
+  whole UI runs on a real drive. "Analyse" (Logs tab) runs a CSV through the same fault
   detection and report instantly.
 - **CSV rows added:** `CAN` (every monitored frame), `CALC` (speeds every 0.5 s, flagged when
   latched), `FAULT` (onsets and their 2 s snapshot), `ALARM` (stall, resume, deviation), `DIAG`,
@@ -771,7 +782,7 @@ Without the car:
 4. **Connect → Without a car → "Highway: 3 RL faults"**, then **Tools → Wheel speeds**: three onsets at
    ~102 / 118 / 104 km/h, each followed by LATCHED and a resume (the replay's own code clears).
    **"City: no faults"** should stay clean.
-5. **Log → Analyse a log file** / **Connect → Replay a log file:** any CSV from this app or the web
+5. **Logs → Analyse a file from elsewhere** / **Connect → Replay a log file:** any CSV from this app or the web
    tool.
 6. With the monitor running, turn the screen off for a minute: the notification keeps updating.
 

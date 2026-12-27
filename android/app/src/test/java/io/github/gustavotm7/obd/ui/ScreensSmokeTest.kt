@@ -156,6 +156,10 @@ class ScreensSmokeTest : ScreenRig() {
         shot("6-tools")
         tap("Logs")
         shot("7-logs")
+        tap("View")
+        rule.waitUntil(20_000) { has(" rows") }
+        shows("ELM ")
+        tap("Back")
     }
 
     /** The tools of a car the app knows are there as soon as its VIN is read, and gone with the next car. */

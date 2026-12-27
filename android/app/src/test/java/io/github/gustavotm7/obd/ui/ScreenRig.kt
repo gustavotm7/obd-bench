@@ -1,5 +1,6 @@
 package io.github.gustavotm7.obd.ui
 
+import androidx.core.content.FileProvider
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.view.View
@@ -57,6 +58,8 @@ abstract class ScreenRig {
     /** The simulated adapter answers faster than a real one: what is tested here is the app. */
     @Before fun quickAdapter() {
         vm.connection.demoDelayMs = 2
+        // It remembers the app's folders by name, and each test has its own.
+        FileProvider::class.java.getDeclaredField("sCache").apply { isAccessible = true }.let { (it.get(null) as MutableMap<*, *>).clear() }
         liveValues = vm.live.state.value.selected
     }
 

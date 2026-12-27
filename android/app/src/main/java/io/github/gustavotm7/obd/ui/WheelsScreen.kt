@@ -1,5 +1,9 @@
 package io.github.gustavotm7.obd.ui
 
+import java.io.File
+import io.github.gustavotm7.obd.wheels.DriveReport
+import io.github.gustavotm7.obd.graph
+import android.content.Context
 import android.Manifest
 import android.graphics.Paint
 import android.os.Build
@@ -290,12 +294,19 @@ fun SpeedChart(history: List<HistPoint>, nowMs: Long, modifier: Modifier) {
 /** One turn of the rear wheels, tooth by tooth: a line for a healthy ring, one sharp step for a cracked one. */
 @Composable
 fun RingChart(rings: List<RingProfile>) {
+    RingLines(listOf(RL, RR).map { Triple(WHEELS[it], WHEEL_COLORS[it], rings[it]) })
+    Text(rings.joinToString("  ·  ") { "${WHEELS[it.wheel]} step %.2f".format(Locale.US, kotlin.math.abs(it.step)) } + "  ·  %.0f turns".format(Locale.US, rings[RL].turns), color = Palette.muted, style = MaterialTheme.typography.labelMedium)
+}
+
+/** Name, colour and profile of each line. The first one is drawn thick, over the others. */
+@Composable
+fun RingLines(lines: List<Triple<String, Color, RingProfile>>) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         Label("One turn of the wheel (pulses)")
         Spacer(Modifier.weight(1f))
-        for (w in listOf(RL, RR)) {
-            Box(Modifier.size(10.dp).clip(CircleShape).background(WHEEL_COLORS[w]))
-            Text(" ${WHEELS[w]}  ", style = MaterialTheme.typography.labelSmall, color = Palette.muted)
+        for ((name, color) in lines) {
+            Box(Modifier.size(10.dp).clip(CircleShape).background(color))
+            Text(" $name  ", style = MaterialTheme.typography.labelSmall, color = Palette.muted)
         }
     }
     Spacer(Modifier.height(8.dp))
@@ -308,15 +319,40 @@ fun RingChart(rings: List<RingProfile>) {
             drawLine(Palette.line, Offset(left, y(v)), Offset(size.width, y(v)), strokeWidth = 1f)
             drawContext.canvas.nativeCanvas.drawText("%+.0f".format(Locale.US, v).replace("+0", "0"), 0f, y(v) + 4f, paint)
         }
-        for (w in listOf(RR, RL)) {
-            val t = rings[w].teeth
+        for ((n, line) in lines.withIndex().reversed()) {
+            val t = line.third.teeth
             val p = Path()
             t.forEachIndexed { i, v -> (left + (size.width - left) * i / (t.size - 1)).let { x -> if (i == 0) p.moveTo(x, y(v)) else p.lineTo(x, y(v)) } }
-            drawPath(p, WHEEL_COLORS[w], style = Stroke(width = with(density) { (if (w == RL) 3.dp else 1.5.dp).toPx() }))
+            drawPath(p, line.second, style = Stroke(width = with(density) { (if (n == 0) 3.dp else 1.5.dp).toPx() }))
         }
     }
-    Text(rings.joinToString("  ·  ") { "${WHEELS[it.wheel]} step %.2f".format(Locale.US, kotlin.math.abs(it.step)) } + "  ·  %.0f turns".format(Locale.US, rings[RL].turns), color = Palette.muted, style = MaterialTheme.typography.labelMedium)
 }
+
+/** The result of a drive: what it says, one turn of the wheels, and all numbers. */
+@Composable
+fun DriveReportCards(r: DriveReport, title: String, setup: @Composable () -> Unit = {}) {
+    SectionCard {
+        Label(title)
+        setup()
+        Text(r.verdict(), style = MaterialTheme.typography.titleMedium)
+        listOfNotNull(r.ringDetail(), r.sameTurns()).forEach { Text(it, Modifier.padding(top = 6.dp), color = Palette.warn, style = MaterialTheme.typography.bodyMedium) }
+    }
+    r.rings?.let { SectionCard { RingChart(it) } }
+    SectionCard {
+        r.lines().forEach { (k, v) ->
+            Row(Modifier.fillMaxWidth().padding(vertical = 3.dp)) {
+                Text(k, Modifier.width(150.dp), color = Palette.muted, style = MaterialTheme.typography.bodyMedium)
+                Text(v, style = MaterialTheme.typography.bodyMedium)
+            }
+        }
+    }
+}
+
+/** Shares the result of a drive with its part of the log, from the code clear before it on. */
+fun shareDrive(context: Context, r: DriveReport, log: File?, more: List<String> = emptyList()) = shareResult(
+    context, "Wheel speed report", "Wheels", listOfNotNull(r.verdict(), r.ringDetail(), r.sameTurns()).joinToString("\n") + "\n\n" + r.toText(),
+    log, r.startWallMs - 60_000, r.startWallMs + (r.durationS * 1000).toLong() + 5_000, more,
+)
 
 @Composable
 private fun ReportView(st: WheelState, onBack: () -> Unit) {
@@ -332,27 +368,14 @@ private fun ReportView(st: WheelState, onBack: () -> Unit) {
             Text("No drive yet.", color = Palette.muted)
             return@Column
         }
-        SectionCard {
-            Label(if (st.running) "Drive report (live)" else "Drive report")
-            Text(r.verdict(), style = MaterialTheme.typography.titleMedium)
-            listOfNotNull(r.ringDetail(), r.sameTurns()).forEach { Text(it, Modifier.padding(top = 6.dp), color = Palette.warn, style = MaterialTheme.typography.bodyMedium) }
-        }
-        r.rings?.let { SectionCard { RingChart(it) } }
-        SectionCard {
-            r.lines().forEach { (k, v) ->
-                Row(Modifier.fillMaxWidth().padding(vertical = 3.dp)) {
-                    Text(k, Modifier.width(150.dp), color = Palette.muted, style = MaterialTheme.typography.bodyMedium)
-                    Text(v, style = MaterialTheme.typography.bodyMedium)
-                }
-            }
-        }
+        DriveReportCards(r, if (st.running) "Drive report (live)" else "Drive report")
         Text(
             "Straight / turn: FL and FR over 2 s at ≥ ${shown(20.0, "km/h")}; within 1 % is a straight. " +
                 "Ratios are pulse sums (same tooth count per axle), leaving out frames while a wheel is in dropout. " +
-                "The full frames are in the session CSV.",
+                "Sharing it adds the recorded frames as a CSV.",
             color = Palette.muted, style = MaterialTheme.typography.labelMedium,
         )
-        BigButton("Share report", { shareText(context, "Wheel speed report", listOfNotNull(r.verdict(), r.ringDetail(), r.sameTurns()).joinToString("\n") + "\n\n" + r.toText()) })
+        BigButton("Share report", { shareDrive(context, r, context.graph.logger.file) })
         Spacer(Modifier.height(12.dp))
     }
 }

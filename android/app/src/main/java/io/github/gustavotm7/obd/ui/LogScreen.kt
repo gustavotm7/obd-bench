@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
@@ -31,12 +30,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.io.File
 import io.github.gustavotm7.obd.support.Support
-import io.github.gustavotm7.obd.wheels.DriveComparison
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -49,12 +46,15 @@ fun LogScreen(vm: MainViewModel) {
         LogViewer(f, onBack = { viewing = null })
         return
     }
+    val analysis by vm.logAnalysis.state.collectAsStateWithLifecycle()
+    if (analysis.open) return DriveAnalysisScreen(vm)
     LogList(vm, onView = { vm.logger.flush(); viewing = it })
 }
 
 @Composable
 private fun LogList(vm: MainViewModel, onView: (File) -> Unit) {
     val context = LocalContext.current
+    val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> if (uri != null) vm.logAnalysis.analyse(uri) }
     val withVin by vm.shareVin.on.collectAsStateWithLifecycle()
     var current by remember { mutableStateOf(vm.logger.file) }
     var rows by remember { mutableLongStateOf(vm.logger.rowCount) }
@@ -136,7 +136,6 @@ private fun LogList(vm: MainViewModel, onView: (File) -> Unit) {
                 tail.forEach { Text(it, style = Mono, color = Palette.muted, maxLines = 2) }
             }
         }
-        if (vm.logAnalysis.supported) item { AnalyseCard(vm) }
         if (older.isNotEmpty()) {
             item {
                 SectionCard {
@@ -171,6 +170,7 @@ private fun LogList(vm: MainViewModel, onView: (File) -> Unit) {
                 }
             }
         }
+        if (vm.logAnalysis.supported) item { BigOutlinedButton("Analyse a file from elsewhere…", { pick.launch(LOG_TYPES) }) }
         item { Spacer(Modifier.height(12.dp)) }
     }
     removed?.let { f ->
@@ -183,66 +183,3 @@ private fun LogList(vm: MainViewModel, onView: (File) -> Unit) {
 }
 
 private const val UNDO_MS = 6000L
-
-/** Runs a recorded log through the wheel analysis and shows the report. */
-@Composable
-private fun AnalyseCard(vm: MainViewModel) {
-    val context = LocalContext.current
-    val st by vm.logAnalysis.state.collectAsStateWithLifecycle()
-    val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) vm.logAnalysis.analyse(uri)
-    }
-    SectionCard {
-        Label("Analyse a recorded drive")
-        Text(
-            "Pick a session CSV (this app's or the web tool's). The 4B1 frames go through the same fault " +
-                "detection and report as the live monitor.",
-            color = Palette.muted,
-        )
-        Spacer(Modifier.height(12.dp))
-        BigButton(if (st.busy) "Analysing…" else "Analyse a log file", { pick.launch(arrayOf("text/*", "application/octet-stream", "*/*")) }, enabled = !st.busy)
-        st.problem?.let { Text(it, Modifier.padding(top = 8.dp), color = Palette.bad) }
-        st.comparison?.let { c ->
-            Spacer(Modifier.height(12.dp))
-            Text(c.verdict, style = MaterialTheme.typography.titleMedium, color = when (c.outcome) { DriveComparison.Outcome.STILL_THERE -> Palette.bad; DriveComparison.Outcome.NOT_PROVEN -> Palette.warn; else -> Palette.ok })
-            Spacer(Modifier.height(6.dp))
-            CompareRow("", "Before", "After", bold = true)
-            c.rows.forEach { CompareRow(it.what, it.before, it.after) }
-            Spacer(Modifier.height(8.dp))
-            BigOutlinedButton("Share comparison", { shareText(context, "Before and after", c.toText()) })
-        }
-        st.last?.let { an ->
-            Spacer(Modifier.height(12.dp))
-            Text(an.name, style = MaterialTheme.typography.titleSmall)
-            an.error?.let { Text(it, color = Palette.bad) }
-            an.result?.let { r ->
-                Text("${an.frames} frames", color = Palette.muted)
-                if (an.file != null) SetupRow(an.setup, "What was fitted on this drive. It is added to this log.") { vm.logAnalysis.noteSetup(an, it) }
-                else if (!an.setup.isEmpty) Text(an.setup.text(), color = Palette.muted, style = MaterialTheme.typography.bodySmall)
-                Spacer(Modifier.height(6.dp))
-                Text(r.report.verdict(), style = MaterialTheme.typography.titleMedium)
-                listOfNotNull(r.report.ringDetail(), r.report.sameTurns()).forEach { Text(it, Modifier.padding(top = 6.dp), color = Palette.warn, style = MaterialTheme.typography.bodyMedium) }
-                r.report.rings?.let { Spacer(Modifier.height(10.dp)); RingChart(it) }
-                Spacer(Modifier.height(8.dp))
-                // Before and after a repair: the next log that is analysed stands beside this one.
-                BigOutlinedButton(if (st.comparing) "Now tap Analyse at the other log · Cancel" else "Compare with another log", { vm.logAnalysis.compare(!st.comparing) })
-                Spacer(Modifier.height(6.dp))
-                r.report.lines().forEach { (k, v) ->
-                    Row(Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
-                        Text(k, Modifier.width(150.dp), color = Palette.muted, style = MaterialTheme.typography.bodySmall)
-                        Text(v, style = MaterialTheme.typography.bodySmall)
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun CompareRow(what: String, before: String, after: String, bold: Boolean = false) {
-    Row(Modifier.fillMaxWidth().padding(vertical = 3.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        val style = MaterialTheme.typography.bodySmall
-        Text(what, Modifier.weight(1f), color = Palette.muted, style = style)
-        for (v in listOf(before, after)) Text(v, Modifier.weight(1f), style = style, fontWeight = if (bold) FontWeight.SemiBold else null)
-    }
-}

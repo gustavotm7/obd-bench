@@ -10,16 +10,16 @@ import io.github.gustavotm7.obd.bt.FoundDevice
 import io.github.gustavotm7.obd.elm.SessionState
 import io.github.gustavotm7.obd.log.LogReader
 import io.github.gustavotm7.obd.support.CarRecord
-import io.github.gustavotm7.obd.log.RecordedDrive
+import io.github.gustavotm7.obd.log.RecordedLog
 import io.github.gustavotm7.obd.log.Source
 import io.github.gustavotm7.obd.transport.BleTransport
 import io.github.gustavotm7.obd.transport.ClassicTransport
 import io.github.gustavotm7.obd.transport.DemoCar
 import io.github.gustavotm7.obd.transport.DemoTransport
 import io.github.gustavotm7.obd.transport.Transport
-import io.github.gustavotm7.obd.wheels.Setup
 import io.github.gustavotm7.obd.transport.WifiTransport
 import java.io.File
+import java.io.InputStream
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -174,14 +174,14 @@ class ConnectionController(private val g: AppGraph, private val app: Application
     fun replay(f: File) = replay { readLog(f) }
 
     /** Replays a recording bundled from /testdata. */
-    fun replayBundled(asset: String, label: String) = replay {
-        drive(label, runCatching { app.assets.open(asset).use { it.readBytes().toString(Charsets.UTF_8) } }.getOrDefault(""))
-    }
+    fun replayBundled(asset: String, label: String) = replay { read(label) { app.assets.open(asset) } }
 
-    private fun replay(read: () -> RecordedDrive) {
+    private fun replay(read: () -> RecordedLog) {
         stopScan()
         g.scope.launch {
-            val (name, raw) = read()
+            val log = read()
+            val name = log.name
+            val raw = log.drives.flatMap { it.frames }
             if (raw.isEmpty()) {
                 _replayError.value = "No $frameId frames found in $name"
                 return@launch
@@ -194,23 +194,26 @@ class ConnectionController(private val g: AppGraph, private val app: Application
     }
 
     private val frameId get() = g.profile.wheels?.canId ?: "4B1"
-    private fun drive(name: String, text: String) = RecordedDrive(name, LogReader.readFrames(text, frameId), g.profile.absRequestId?.let { LogReader.readClears(text, it) }.orEmpty(), Setup.read(text))
 
-    private fun sessionText(f: File): String {
+    /** Line by line: the log of a long day is too large to be taken into memory at once. */
+    private fun read(name: String, open: () -> InputStream?) = RecordedLog(
+        name,
+        runCatching { open()?.bufferedReader()?.useLines { LogReader.readDrives(it, frameId, g.profile.absRequestId) } }.getOrNull().orEmpty(),
+    )
+
+    fun readLog(f: File): RecordedLog {
         g.logger.flush()
-        return f.readText()
+        return read(f.name) { f.inputStream() }
     }
 
-    fun readLog(f: File): RecordedDrive = drive(f.name, sessionText(f))
-
-    /** File name and wheel frames of a log picked in the system file picker. */
-    fun readLog(uri: Uri): RecordedDrive {
+    /** File name and drives of a log picked in the system file picker. */
+    fun readLog(uri: Uri): RecordedLog {
         val name = runCatching {
             app.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
                 if (it.moveToFirst()) it.getString(0) else null
             }
         }.getOrNull() ?: uri.lastPathSegment ?: "log"
-        return drive(name, readText(uri))
+        return read(name) { app.contentResolver.openInputStream(uri) }
     }
 
     // ---------------------------------------------------------------- last adapter

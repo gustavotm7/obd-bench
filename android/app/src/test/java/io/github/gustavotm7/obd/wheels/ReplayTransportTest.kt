@@ -23,7 +23,7 @@ class ReplayTransportTest {
             val (t, n) = sim.frame(kmh4(100.0))
             if (k >= 4 * 50) n[RL] = 0xFF
             val data = n.toList() + listOf(0, 0, 0, k and 0xFF)
-            RecordedFrame(t, data.toIntArray(), data.joinToString(" ") { "%02X".format(it) })
+            RecordedFrame(t, data.toIntArray())
         }
         val log = SessionLogger(Files.createTempDirectory("r").toFile(), "GenesisBK2")
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)

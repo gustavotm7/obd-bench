@@ -1,5 +1,6 @@
 package io.github.gustavotm7.obd.wheels
 
+import io.github.gustavotm7.obd.log.RecordedDrive
 import io.github.gustavotm7.obd.log.RecordedFrame
 import io.github.gustavotm7.obd.vehicles.WheelConfig
 
@@ -12,6 +13,8 @@ class LogAnalysisResult(val report: DriveReport, val events: List<WheelEvent>)
  * reported as "by itself" unless [clearTimesMs] lists them.
  */
 object LogAnalysis {
+    fun analyse(d: RecordedDrive, cfg: WheelConfig, circumferenceM: Double) = analyse(d.frames, cfg, circumferenceM, d.clears)
+
     fun analyse(
         frames: List<RecordedFrame>,
         cfg: WheelConfig,

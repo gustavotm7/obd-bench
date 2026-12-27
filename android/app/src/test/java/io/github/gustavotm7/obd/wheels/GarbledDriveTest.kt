@@ -33,7 +33,7 @@ class GarbledDriveTest {
         val random = Random(seed)
         val out = mutableListOf<RecordedFrame>()
         var now = 0L
-        val lines = LineBuffer { l -> ElmParser.parseFrame(l)?.takeIf { it.id == cfg.canId }?.let { out += RecordedFrame(now, it.data, it.rawData) } }
+        val lines = LineBuffer { l -> ElmParser.parseFrame(l)?.takeIf { it.id == cfg.canId }?.let { out += RecordedFrame(now, it.data) } }
         val text = StringBuilder()
         fun arrives(piece: String) {
             if (random.nextInt(oneIn) != 0) return lines.feed(piece)
@@ -85,7 +85,7 @@ class GarbledDriveTest {
 
     /** Another car may use the last byte for something else. A chance hit must not switch the check on. */
     @Test fun aCarWithoutTheSumStillWorks() {
-        val other = city.mapIndexed { n, f -> RecordedFrame(f.tMs, f.data.copyOf().also { it[7] = n * 17 and 0xFF }, f.raw) }
+        val other = city.mapIndexed { n, f -> RecordedFrame(f.tMs, f.data.copyOf().also { it[7] = n * 17 and 0xFF }) }
         val r = LogAnalysis.analyse(other, cfg, 2.0).report
         assertTrue("${r.frames}", r.frames > city.size - 100)
         assertEquals(0, r.faults.size)
