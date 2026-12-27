@@ -118,6 +118,13 @@ class TapBudgetTest : ScreenRig() {
         shot("d-battery-result")
     }
 
+    @Test fun theCarsHistory() {
+        connected()
+        tap("Tools")
+        tap("Car history")
+        budget(2)
+    }
+
     @Test fun misfireFromItsCode() {
         connected()
         vm.workflows.timeScale = 0.05

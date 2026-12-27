@@ -35,6 +35,17 @@ bottom of the connection page (button at the top right).
 | 9 | **Tools → Wheel speeds** | Four similar speeds, near the speedometer; no fault unless there is one |
 | 10 | Stop, look at the drive report | Top speed close to what you drove |
 
+## The first numbers for the car's history (10 min, any day it runs well)
+
+From now on each guided test keeps its numbers and compares the next result with them. The more often a test was done while the car was fine, the
+better it knows what is normal: three times is enough for "usual".
+
+| # | Do | Right if |
+|---|---|---|
+| a | **Battery**, **Fuel trims**, **Sensors**, each once | "Kept as the first numbers of this car" under the result |
+| b | One of them again on another day | The numbers from last time beside those of today; small changes white, not yellow |
+| c | After a repair: the test again, then **Repaired something since then?** | "Before “…”" beside "Now" |
+
 ## The rear left ring (a passenger holds the phone)
 
 First **Setup** on the wheel speeds page: sensor, spacer, the air gap you measured, axle or ring. It goes into the log.

@@ -1,5 +1,13 @@
 package io.github.gustavotm7.obd.ui
 
+import kotlinx.coroutines.runBlocking
+import io.github.gustavotm7.obd.workflows.Severity
+import io.github.gustavotm7.obd.history.Run
+import io.github.gustavotm7.obd.history.Measure
+import io.github.gustavotm7.obd.history.CarHistory
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.hasSetTextAction
 import io.github.gustavotm7.obd.log.RecordedFrame
 import io.github.gustavotm7.obd.control.WorkflowId
 import io.github.gustavotm7.obd.log.SessionLogger
@@ -168,6 +176,79 @@ class GenesisProfileTest : ScreenRig() {
         tap("‹ Back")
         tap("‹ Logs")
         log.delete()
+    }
+
+    /**
+     * A test on three days, a repair, and the test again. Each result stands beside those from before without a tap; what was
+     * repaired is noted where it matters, and the history of the car has it all.
+     */
+    @Test fun theCarsHistory() {
+        connected()
+        vm.workflows.timeScale = 0.02
+        val h = vm.history
+        fun test(): Run {
+            rule.runOnUiThread { vm.workflows.start(WorkflowId.FUEL_TRIMS) }
+            rule.waitUntil(60_000) { vm.workflows.running.value?.run != null }
+            rule.waitForIdle()
+            return vm.workflows.running.value!!.run!!
+        }
+        tap("Tools")
+        val first = test()
+        assertEquals(DemoCar.GENESIS.vin, h.state.value.car)
+        shows("Kept as the first numbers of this car.")
+        // Two weeks ago, in truth: with a leak it was +19 %.
+        val day = 24 * 3600_000L
+        val sick = listOf(14L, 9L, 5L).mapIndexed { i, ago -> Run(first.timeMs - ago * day, WorkflowId.FUEL_TRIMS, Severity.BAD, "Lean everywhere", mapOf(Measure.TRIM_IDLE to 26.0 + i, Measure.TRIM_2500 to 19.5 - i)) }
+        rule.runOnUiThread { sick.forEach(h::add) }
+        rule.waitForIdle()
+        shows("Usual (3 times)")
+        shows("+27.0 %")
+        shot("h-result")
+        tap("Repaired something since then?")
+        rule.onNode(hasSetTextAction()).performScrollTo().performTextInput("intake hose")
+        tap("Save")
+        shows("Before “intake hose”")
+        assertEquals(listOf("intake hose"), h.state.value.history.repairs.map { it.text })
+        shot("h-repaired")
+        tap("Done")
+
+        tap("Car history")
+        shows("4 times")
+        shows("Fuel trim at idle")
+        shows("intake hose")
+        shot("h-history")
+        // It is kept: read again from the phone it is the same.
+        val kept = h.state.value.history
+        assertEquals(kept, CarHistory.decode(rule.activity.getSharedPreferences("obd", Context.MODE_PRIVATE).getString("history_" + DemoCar.GENESIS.vin, null)))
+        rule.runOnUiThread { h.remove(kept.runs.first()) }
+        rule.waitForIdle()
+        shows("3 times")
+        // Another car has its own.
+        connected(DemoCar.VW_11BIT)
+        rule.waitUntil(20_000) { h.state.value.car == DemoCar.VW_11BIT.vin }
+        rule.waitForIdle()
+        shows("Every guided test keeps its numbers here")
+        rule.runOnUiThread { kept.runs.forEach(h::remove) }
+        connected()
+        rule.waitUntil(20_000) { h.state.value.car == DemoCar.GENESIS.vin }
+        rule.runOnUiThread { h.state.value.history.let { x -> x.runs.forEach(h::remove); x.repairs.forEach(h::remove) } }
+        vm.workflows.timeScale = 1.0
+    }
+
+    /** A drive on the wheel speeds page goes into the history as well, once it is long enough to say something. */
+    @Test fun aDriveGoesIntoTheHistory() {
+        connected()
+        val h = vm.history
+        rule.runOnUiThread { h.recordingBegins() }
+        val drive = Recorded.analyse("genesis_20261226_180853.csv.gz").report
+        val run = runBlocking { h.ended(drive) }!!
+        assertEquals(WorkflowId.WHEEL_SENSOR, run.test)
+        assertEquals("No fault this drive, but the RL ring has an uneven gap. Not fixed", run.title)
+        assertEquals(0.78, run.values.getValue(Measure.RING_RL), 0.03)
+        assertEquals(1.0, run.values.getValue(Measure.LEFT_RIGHT), 0.002)
+        val short = runBlocking { h.ended(drive.copy(rings = null, distanceKm = 0.1)) }
+        assertEquals("a car that was only moved", null, short)
+        rule.runOnUiThread { h.remove(run) }
     }
 
     /** Share at the end of a guided test: the result, and what was logged for it. */

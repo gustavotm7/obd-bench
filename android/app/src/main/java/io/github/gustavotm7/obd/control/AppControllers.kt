@@ -28,7 +28,8 @@ class AppControllers(private val g: AppGraph, app: Application) {
     val procedures by lazy { ProcedureController(g, app, diag) }
     val finder = ValueFinderController(g, poller, reader, diag)
     val vinLookup = VinLookupController(g)
-    val workflows = WorkflowController(g, poller, diag, connection)
+    val history = HistoryController(g, diag) { connection.demo?.replaying == true }
+    val workflows = WorkflowController(g, poller, diag, connection, history)
     val terminal = TerminalController(g, g.scope)
     val logAnalysis = LogAnalysisController(g, connection)
     val reports = ReportController(g, app, diag, vinLookup)

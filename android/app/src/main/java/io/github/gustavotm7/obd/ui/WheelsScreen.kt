@@ -1,5 +1,6 @@
 package io.github.gustavotm7.obd.ui
 
+import io.github.gustavotm7.obd.control.WorkflowId
 import java.io.File
 import io.github.gustavotm7.obd.wheels.DriveReport
 import io.github.gustavotm7.obd.graph
@@ -122,7 +123,7 @@ fun WheelsScreen(vm: MainViewModel, onGoConnect: () -> Unit) {
             vm, st, connected, onGoConnect, onStart = ::start,
             onReport = { view = WheelView.REPORT }, onCalibrate = { view = WheelView.CALIBRATE },
         )
-        WheelView.REPORT -> ReportView(st, onBack = { view = WheelView.LIVE })
+        WheelView.REPORT -> ReportView(vm, st, onBack = { view = WheelView.LIVE })
         WheelView.CALIBRATE -> CalibrationView(vm, st, onBack = { view = WheelView.LIVE })
     }
 }
@@ -355,7 +356,8 @@ fun shareDrive(context: Context, r: DriveReport, log: File?, more: List<String> 
 )
 
 @Composable
-private fun ReportView(st: WheelState, onBack: () -> Unit) {
+private fun ReportView(vm: MainViewModel, st: WheelState, onBack: () -> Unit) {
+    val history by vm.history.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val r = st.report
     Column(
@@ -369,6 +371,7 @@ private fun ReportView(st: WheelState, onBack: () -> Unit) {
             return@Column
         }
         DriveReportCards(r, if (st.running) "Drive report (live)" else "Drive report")
+        if (!st.running) history.history.of(WorkflowId.WHEEL_SENSOR).firstOrNull { it.timeMs == r.startWallMs }?.let { ComparedCard(vm, it) }
         Text(
             "Straight / turn: FL and FR over 2 s at ≥ ${shown(20.0, "km/h")}; within 1 % is a straight. " +
                 "Ratios are pulse sums (same tooth count per axle), leaving out frames while a wheel is in dropout. " +

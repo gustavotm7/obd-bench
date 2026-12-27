@@ -53,6 +53,9 @@ class DemoTransport(
     private val record: CarRecord? = null,
 ) : Transport {
     override val simulated = true
+
+    /** An old drive, not one that happens now. */
+    val replaying get() = replay != null
     override val label = if (record != null) "Record of ${record.name}" else if (replay != null) "Replay $replayName" else if (car == DemoCar.GENESIS) "Demo adapter" else "Demo adapter (${car.label})"
     override val details = if (record != null) {
         "Simulated ELM327 v1.5 with ${record.replies.size} recorded replies"

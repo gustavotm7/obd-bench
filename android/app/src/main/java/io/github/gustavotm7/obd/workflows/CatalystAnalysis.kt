@@ -1,5 +1,6 @@
 package io.github.gustavotm7.obd.workflows
 
+import io.github.gustavotm7.obd.history.Measure
 import io.github.gustavotm7.obd.obd.MonitorTests
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -157,9 +158,22 @@ object CatalystAnalysis {
         }
     }
 
+    /** Volts against volts, if the front sensor is good enough for that. */
+    private fun comparable(b: BankO2): O2Trace? = b.front?.takeIf { !b.wideFront && it.rate >= MIN_RATE && it.changes >= FRONT_CHANGES / 2 }
+
+    /** Numbers for the car's history. Which of the two depends on the sensors and the adapter, so each is compared only with its own kind. */
+    fun values(banks: List<BankO2>): Map<Measure, Double?> = banks.filter { it.bank in 1..2 }.flatMap { b ->
+        val rear = b.rear ?: return@flatMap emptyList()
+        val front = comparable(b)
+        listOf(
+            (if (b.bank == 1) Measure.CAT_SHARE else Measure.CAT_SHARE_2) to front?.let { rear.travel / it.travel * 100 },
+            (if (b.bank == 1) Measure.CAT_CHANGES else Measure.CAT_CHANGES_2) to rear.changes.takeIf { front == null && rear.rate >= MIN_RATE },
+        )
+    }.toMap()
+
     private fun catalyst(b: BankO2): Finding? {
         val rear = b.rear ?: return null
-        val front = b.front?.takeIf { !b.wideFront && it.rate >= MIN_RATE && it.changes >= FRONT_CHANGES / 2 }
+        val front = comparable(b)
         val (level, how) = when {
             // Both are volts, read at the same moments: how much of the front signal is left behind the catalyst?
             front != null -> {

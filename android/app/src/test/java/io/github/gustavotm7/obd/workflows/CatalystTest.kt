@@ -1,5 +1,6 @@
 package io.github.gustavotm7.obd.workflows
 
+import io.github.gustavotm7.obd.history.Measure
 import io.github.gustavotm7.obd.obd.MonitorTests
 import io.github.gustavotm7.obd.obd.O2Sensors
 import io.github.gustavotm7.obd.obd.Pids
@@ -48,6 +49,19 @@ class CatalystTest {
             assertEquals(text(f), "Catalyst and oxygen sensors work", f.first().title)
             assertTrue(text(f), f.all { it.severity == Severity.OK })
         }
+    }
+
+    /** The number for the car's history: the share of the signal, or the changes where volts cannot be compared; none if nothing is proven. */
+    @Test fun numbersForTheHistory() {
+        fun values(vararg b: BankO2) = CatalystAnalysis.values(b.toList()).filterValues { it != null }
+        val good = values(narrow())
+        assertEquals(setOf(Measure.CAT_SHARE), good.keys)
+        assertTrue("$good", good.getValue(Measure.CAT_SHARE)!! < 5)
+        assertEquals(60.0, values(narrow(rear = trace(v = swinging(share = 0.6)))).getValue(Measure.CAT_SHARE)!!, 3.0)
+        assertEquals(mapOf(Measure.CAT_CHANGES to 0.0), values(wide()))
+        assertEquals(setOf(Measure.CAT_SHARE, Measure.CAT_SHARE_2), values(narrow(), narrow(bank = 2)).keys)
+        assertTrue(values(narrow(rear = null)).isEmpty())
+        assertTrue("read too slowly", values(wide(rear = trace(rate = 1.0) { 0.7 })).isEmpty())
     }
 
     @Test fun wornCatalyst() {

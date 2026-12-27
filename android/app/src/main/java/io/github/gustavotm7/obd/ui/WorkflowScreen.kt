@@ -66,7 +66,7 @@ fun sevLabel(s: Severity) = when (s) {
 
 /** One guided test on one page: what to do now with the live value, the steps below it, then the result. */
 @Composable
-fun WorkflowScreen(wf: Workflow, tool: Tool, onClose: () -> Unit, onRestart: () -> Unit, onShare: (String) -> Unit, above: @Composable () -> Unit = {}) {
+fun WorkflowScreen(wf: Workflow, tool: Tool, onClose: () -> Unit, onRestart: () -> Unit, onShare: (String) -> Unit, compared: @Composable () -> Unit = {}, above: @Composable () -> Unit = {}) {
     val st by wf.state.collectAsStateWithLifecycle()
     KeepScreenOn(!st.done)
     Column(Modifier.fillMaxSize()) {
@@ -83,7 +83,7 @@ fun WorkflowScreen(wf: Workflow, tool: Tool, onClose: () -> Unit, onRestart: () 
                     Text("Stopped", color = Palette.bad, style = MaterialTheme.typography.titleMedium)
                     Text(st.error!!)
                 }
-                findings != null -> Results(findings)
+                findings != null -> Results(findings, compared)
                 step != null -> StepCard(wf, step)
                 else -> LinearProgressIndicator(Modifier.fillMaxWidth())
             }
@@ -187,7 +187,7 @@ private fun StepList(names: List<String>, results: Map<Int, String>, current: In
 }
 
 @Composable
-private fun Results(findings: List<Finding>) {
+private fun Results(findings: List<Finding>, compared: @Composable () -> Unit) {
     findings.firstOrNull()?.let { v ->
         SectionCard {
             Text(sevLabel(v.severity).uppercase(), color = sevColor(v.severity), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
@@ -195,6 +195,7 @@ private fun Results(findings: List<Finding>) {
             if (v.detail.isNotEmpty()) Text(v.detail, style = MaterialTheme.typography.bodyMedium)
         }
     }
+    compared()
     findings.drop(1).forEach { FindingRow(it) }
 }
 

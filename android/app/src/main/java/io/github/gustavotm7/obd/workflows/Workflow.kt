@@ -1,5 +1,6 @@
 package io.github.gustavotm7.obd.workflows
 
+import io.github.gustavotm7.obd.history.Measure
 import io.github.gustavotm7.obd.obd.ObdService
 import io.github.gustavotm7.obd.util.shown
 import java.util.Locale
@@ -59,6 +60,8 @@ data class WorkflowState(
     val results: Map<Int, String> = emptyMap(),
     val findings: List<Finding>? = null,
     val error: String? = null,
+    /** The numbers that can be compared with those of another day. */
+    val values: Map<Measure, Double> = emptyMap(),
 ) {
     val done get() = findings != null || error != null
 }
@@ -106,6 +109,11 @@ abstract class Workflow(
     fun cancel() { job?.cancel() }
 
     protected abstract suspend fun run(): List<Finding>
+
+    /** Keeps numbers of this run for the car's history; what was not measured is left out. */
+    protected fun keep(values: Map<Measure, Double?>) = _state.update { s ->
+        s.copy(values = s.values + values.mapNotNull { (m, v) -> v?.takeIf { it.isFinite() }?.let { m to it } })
+    }
 
     protected fun show(v: StepView) = _state.update { it.copy(step = v) }
     protected fun result(index: Int, text: String) = _state.update { it.copy(results = it.results + (index to text)) }

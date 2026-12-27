@@ -1,5 +1,6 @@
 package io.github.gustavotm7.obd.workflows
 
+import io.github.gustavotm7.obd.history.Measure
 import io.github.gustavotm7.obd.elm.AdapterRestartedException
 import io.github.gustavotm7.obd.obd.ObdService
 import io.github.gustavotm7.obd.util.differenceShown
@@ -37,9 +38,11 @@ class BatteryWorkflow(private val obd: ObdService) :
                 StepView(0, "Engine off, ignition on", "Measuring the battery at rest.", big = volts(s?.volts), progress = p, secondary = "Skip", ask = Ask.ENGINE_OFF)
             }.mean()
             result(0, volts(rest))
+            keep(mapOf(Measure.BATTERY_REST to rest))
             if (rest != null) {
                 val (low, lost) = crank(rest)
                 crank = low
+                keep(mapOf(Measure.BATTERY_CRANK to low))
                 result(1, low?.let(::volts) ?: "not seen")
                 if (lost) {
                     out += Finding(
@@ -64,6 +67,7 @@ class BatteryWorkflow(private val obd: ObdService) :
                 StepView(2, "Leave the engine idling", "Measuring the charging voltage.", big = volts(s?.volts), progress = p, ask = Ask.IDLE)
             }.mean()
             result(2, volts(idle))
+            keep(mapOf(Measure.CHARGE_IDLE to idle))
         }
 
         var loaded: Double? = null
@@ -76,6 +80,7 @@ class BatteryWorkflow(private val obd: ObdService) :
                 StepView(3, "Leave the loads on", "Measuring.", big = volts(s?.volts), progress = p, ask = Ask.LOADS_ON)
             }.mean()
             result(3, volts(loaded))
+            keep(mapOf(Measure.CHARGE_LOADS to loaded))
         }
         return (out + BatteryAnalysis.evaluate(rest, crank, idle, loaded, supply)).sorted()
     }
@@ -151,6 +156,7 @@ class FuelTrimWorkflow(private val obd: ObdService) : Workflow("Fuel trims", lis
             },
         )
         result(1, "${f1(cruise?.total)} %")
+        keep(mapOf(Measure.TRIM_IDLE to idle?.total, Measure.TRIM_2500 to cruise?.total))
         val f = TrimAnalysis.evaluate(idle, cruise).toMutableList()
         if (cruise == null) f += Finding(Severity.WARN, "Not measured at 2,500 rpm", "Only both values together tell a vacuum leak from a fuel supply fault.")
         return f.sorted()
@@ -248,7 +254,9 @@ class SensorSanityWorkflow(private val obd: ObdService) : Workflow("Sensors at r
         }
         val samples = collect(5.0, ::sample, { it.isNotEmpty() }) { v, p -> StepView(0, "Reading the sensors", readouts = values(v), progress = p, ask = Ask.ENGINE_OFF) }
         fun avg(pid: Int) = samples.mapNotNull { it[pid] }.averageOrNull()
-        return SensorSanity.evaluate(KoeoReadings(avg(0x0C), avg(0x05), avg(0x0F), avg(0x46), avg(0x0B), avg(0x33), avg(0x11), avg(0x10)))
+        val r = KoeoReadings(avg(0x0C), avg(0x05), avg(0x0F), avg(0x46), avg(0x0B), avg(0x33), avg(0x11), avg(0x10))
+        if ((r.rpm ?: 0.0) <= 100) keep(mapOf(Measure.MAP_BARO to r.map?.let { m -> r.baro?.let { m - it } }, Measure.THROTTLE_REST to r.tps))
+        return SensorSanity.evaluate(r)
     }
 
     private companion object {
@@ -285,6 +293,7 @@ class WarmUpWorkflow(private val obd: ObdService) : Workflow("Warm-up") {
                 progress = last?.let { ((it.ect - (first ?: it.ect)) / (88 - (first ?: 0.0))).toFloat().coerceIn(0f, 1f) }, secondary = "Finish now", ask = Ask.COLD_START,
             )
         }
+        keep(mapOf(Measure.WARM_MINUTES to WarmUpAnalysis.minutesTo80(s)))
         return WarmUpAnalysis.evaluate(s)
     }
 
