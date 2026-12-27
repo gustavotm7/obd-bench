@@ -3,6 +3,7 @@ package io.github.gustavotm7.obd.ui
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -110,7 +111,7 @@ private fun LogList(vm: MainViewModel, onView: (File) -> Unit) {
 
     Column(Modifier.fillMaxSize()) {
     LazyColumn(
-        Modifier.weight(1f).padding(horizontal = 16.dp),
+        Modifier.weight(1f).imePadding().padding(horizontal = 16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         item { Spacer(Modifier.height(4.dp)) }

@@ -1,5 +1,8 @@
 package io.github.gustavotm7.obd.ui
 
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.hasSetTextAction
 import io.github.gustavotm7.obd.wheels.Setup
 import androidx.activity.compose.setContent
 import androidx.compose.ui.test.hasScrollAction
@@ -88,10 +91,7 @@ class ScreensSmokeTest : ScreenRig() {
         }
     }
 
-    /**
-     * What is fitted, on the page where the drive begins. (A window with a field to type in never comes to rest on a wider
-     * simulated screen, and nobody can type in it here: the tour does that on a real Android.)
-     */
+    /** What is fitted, noted on the page where the drive begins. */
     @Test fun setupNote() {
         connected()
         tap("Tools")
@@ -99,11 +99,13 @@ class ScreensSmokeTest : ScreenRig() {
         shows("Setup: sensor, spacer, air gap, ring?")
         tap("Note")
         shows("Goes into this log and the next ones.")
-        shows("Measured air gap, mm")
+        fun type(label: String, text: String) = rule.onNode(hasSetTextAction() and hasText(label, substring = true)).performScrollTo().performTextInput(text)
+        type("Sensor (", "new")
+        type("Spacer, mm", "0")
+        type("Axle / ring", "new axle")
         shot("31-setup")
-        tap("Cancel")
-        rule.runOnUiThread { vm.saveSetup(Setup("new", 0.0, null, "new axle")) }
-        rule.waitForIdle()
+        tap("Save setup")
+        assertEquals(Setup("new", 0.0, null, "new axle"), vm.setup.value)
         shows("sensor: new · no spacer · air gap not measured · ring: new axle")
         vm.logger.flush()
         assertEquals(vm.setup.value, Setup.read(vm.logger.file.readText()))

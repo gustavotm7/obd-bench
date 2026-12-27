@@ -281,7 +281,7 @@ alive("leaving wheel speeds")
 step("logs, connection page, units")
 press(TAB["Logs"], "Logs")
 see("OBD_", 30)
-# The drive just recorded, and what was fitted. Typing in a window: only a real Android shows whether that works.
+# The drive just recorded, and what was fitted: with a real keyboard, which must not cover what is needed.
 tap("Analyse")
 time.sleep(6 * SLOW)
 tap("Note", scroll=True)
@@ -289,8 +289,9 @@ see("Setup at the rear left")
 write(1, "1.6")
 write(0, "new")
 shot("7-setup")
-tap("Save")
-see("sensor: new · spacer 1.6 mm · air gap not measured")
+back()  # the keyboard
+tap("Save setup", scroll=True)
+see("sensor: new · spacer 1.6 in")  # these phones are at home in the US
 tap("Demo", exact=False)
 tap("US", scroll=True)
 tap("Metric", scroll=True)
