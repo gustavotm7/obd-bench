@@ -131,6 +131,25 @@ class DrivesInOneLogTest {
         assertTrue(!File(dir, "none.csv").exists())
     }
 
+    /** Another car: a log of its own, which begins with this connection. The old one stays as it is. */
+    @Test fun anotherCarGetsItsOwnLog() {
+        val log = SessionLogger(Files.createTempDirectory("v").toFile(), "GenesisBK2")
+        log.log(Source.SYS, name = "connect", rawHex = "first")
+        log.log(Source.CAN, id = "4B1", name = "frame", rawHex = "00")
+        log.log(Source.SYS, name = "connect", rawHex = "second")
+        log.log(Source.ELM, name = "0902", rawHex = "x")
+        log.flush()
+        val old = log.file
+        log.vehicle("FA5", sameFile = false)
+        log.log(Source.ELM, name = "ATZ")
+        log.close()
+        assertEquals(5, old.readLines().size)
+        val rows = log.file.readLines()
+        assertTrue(log.file.name, log.file != old && log.file.name.startsWith("OBD_FA5_"))
+        assertEquals(listOf("name", "connect", "0902", "ATZ"), rows.map { it.split(',')[3] })
+        assertTrue("second" in rows[1] && rows[0] == SessionLogger.HEADER)
+    }
+
     /** Four hours at 100 km/h: the numbers stay right, and nothing piles up in the memory. */
     @Test fun fourHoursOnTheRoad() {
         fun used(): Long { repeat(3) { System.gc(); Thread.sleep(30) }; return Runtime.getRuntime().let { it.totalMemory() - it.freeMemory() } / 1024 }

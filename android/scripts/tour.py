@@ -287,9 +287,10 @@ if "WheelService" not in service or "isForeground=true" not in service:
     fail("the wheel monitor has no foreground service")
 sh("input keyevent HOME; input keyevent SLEEP")
 # Android's deepest power saving, as after an hour in the pocket: that is where a drive once lost 205 seconds.
-sh("dumpsys battery unplug; dumpsys deviceidle force-idle")
-if "IDLE" not in sh("dumpsys deviceidle get deep"):
-    fail("this phone does not go to sleep, so the step proves nothing")
+time.sleep(2 * SLOW)
+said = sh("dumpsys battery unplug; dumpsys deviceidle enable all; dumpsys deviceidle force-idle; dumpsys deviceidle get deep")
+if said.split()[-1:] != ["IDLE"]:
+    fail(f"this phone does not go to sleep, so the step proves nothing: {said}")
 asleep = phone_time()
 time.sleep(60)
 alive("screen off")

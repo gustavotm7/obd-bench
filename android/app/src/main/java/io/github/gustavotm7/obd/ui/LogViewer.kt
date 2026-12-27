@@ -33,6 +33,30 @@ import kotlinx.coroutines.withContext
 /** One row of a session CSV. */
 private class Row7(val t: Long?, val source: String, val id: String, val name: String, val raw: String, val value: String, val unit: String)
 
+/** How many rows there are from each source, and the latest of the [of] rows that are not hidden. */
+private class Shown(val counts: Map<String, Int>, val rows: List<Row7>, val of: Int)
+
+/** An hour with the wheel monitor is 180,000 rows. Only those that are shown are kept, and not more than anybody scrolls through. */
+private fun read(file: File, hidden: Set<String>): Shown {
+    val counts = sortedMapOf<String, Int>()
+    val rows = ArrayDeque<Row7>()
+    var of = 0
+    file.useLines { lines ->
+        for (l in lines.drop(1)) {
+            val source = l.substringAfter(',', "").substringBefore(',')
+            if (source.isEmpty()) continue
+            counts[source] = (counts[source] ?: 0) + 1
+            if (source in hidden) continue
+            val f = LogReader.splitCsv(l)
+            if (f.size < 7) continue
+            of++
+            if (rows.size == 20_000) rows.removeFirst()
+            rows += Row7(f[0].toLongOrNull(), f[1], f[2], f[3], f[4], f[5], f[6])
+        }
+    }
+    return Shown(counts, rows.toList(), of)
+}
+
 /**
  * Shows a session CSV, filtered by source (CAN, ELM, FAULT, ALARM, REPORT, DIAG …). CAN frames are
  * hidden by default because there are ~50 a second; everything else is shown in full.
@@ -40,31 +64,17 @@ private class Row7(val t: Long?, val source: String, val id: String, val name: S
 @Composable
 fun LogViewer(file: File, onBack: () -> Unit) {
     if (file.name.startsWith("CAPTURE_")) return CaptureViewer(file, onBack)
-    var rows by remember { mutableStateOf<List<Row7>?>(null) }
+    var read by remember { mutableStateOf<Shown?>(null) }
     var hidden by remember { mutableStateOf(setOf("CAN", "CALC")) }
-    LaunchedEffect(file) {
-        rows = withContext(Dispatchers.IO) {
-            runCatching {
-                file.readLines().drop(1).mapNotNull { l ->
-                    val f = LogReader.splitCsv(l)
-                    if (f.size < 7) null else Row7(f[0].toLongOrNull(), f[1], f[2], f[3], f[4], f[5], f[6])
-                }
-            }.getOrDefault(emptyList())
-        }
-    }
+    LaunchedEffect(file, hidden) { read = withContext(Dispatchers.IO) { runCatching { read(file, hidden) }.getOrDefault(Shown(emptyMap(), emptyList(), 0)) } }
     Column(Modifier.fillMaxSize()) {
         Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
             BigOutlinedButton("Back", onBack)
             Text(file.name, style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 8.dp))
         }
-        val all = rows
-        if (all == null) {
-            Text("Reading…", Modifier.padding(16.dp), color = Palette.muted)
-            return@Column
-        }
-        val counts = all.groupingBy { it.source }.eachCount().toSortedMap()
+        val st = read ?: return@Column Text("Reading…", Modifier.padding(16.dp), color = Palette.muted)
         LazyRow(contentPadding = PaddingValues(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            items(counts.entries.toList()) { (src, n) ->
+            items(st.counts.entries.toList()) { (src, n) ->
                 FilterChip(
                     selected = src !in hidden,
                     onClick = { hidden = if (src in hidden) hidden - src else hidden + src },
@@ -73,11 +83,10 @@ fun LogViewer(file: File, onBack: () -> Unit) {
                 )
             }
         }
-        val shown = all.filter { it.source !in hidden }
         val fmt = SimpleDateFormat("HH:mm:ss.SSS", Locale.US)
-        Text("${shown.size} of ${all.size} rows", Modifier.padding(horizontal = 16.dp, vertical = 4.dp), color = Palette.muted, style = MaterialTheme.typography.labelMedium)
+        Text((if (st.rows.size < st.of) "The latest ${st.rows.size}" else "${st.of}") + " of ${st.counts.values.sum()} rows", Modifier.padding(horizontal = 16.dp, vertical = 4.dp), color = Palette.muted, style = MaterialTheme.typography.labelMedium)
         LazyColumn(Modifier.fillMaxWidth(), contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp)) {
-            items(shown) { r ->
+            items(st.rows) { r ->
                 Column(Modifier.padding(vertical = 3.dp)) {
                     Row {
                         Text(r.t?.let { fmt.format(Date(it)) } ?: "", style = Mono, color = Palette.muted)

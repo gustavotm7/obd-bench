@@ -148,8 +148,14 @@ class GenesisProfileTest : ScreenRig() {
         rule.waitUntil(30_000) { vm.logAnalysis.state.value.let { !it.busy && it.log != null } }
         rule.waitForIdle()
         assertEquals(2, vm.logAnalysis.state.value.log!!.drives.size)
+        rule.runOnUiThread { vm.logAnalysis.show(vm.logAnalysis.state.value.log!!, 1) }
+        rule.waitForIdle()
+        tap("Change")
+        shows("Setup at the rear left")
+        // The other drive: the fields that were open belong to this one.
         rule.runOnUiThread { vm.logAnalysis.show(vm.logAnalysis.state.value.log!!, 0) }
         rule.waitForIdle()
+        assertFalse(has("Setup at the rear left"))
         shows("sensor: old · spacer 1.6 mm")
         shot("w-two-drives")
         tap("Compare")

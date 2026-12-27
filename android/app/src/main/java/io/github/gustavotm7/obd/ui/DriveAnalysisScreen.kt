@@ -24,6 +24,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -110,7 +111,7 @@ private fun DriveChips(log: Log, onPick: (Int) -> Unit) {
 }
 
 @Composable
-private fun NotedSetup(vm: MainViewModel, d: Drive) {
+private fun NotedSetup(vm: MainViewModel, d: Drive) = key(d.log, d.startMs) { // fields that are open belong to this drive only
     if (d.file != null) SetupRow(d.setup, if (vm.logAnalysis.isLatest(d)) "Goes into this drive and the next ones." else "What was fitted on this drive. It is added to its log.") { vm.logAnalysis.noteSetup(d, it) }
     else if (!d.setup.isEmpty) Text(d.setup.text(), Modifier.padding(vertical = 4.dp), color = Palette.muted, style = MaterialTheme.typography.bodySmall)
 }

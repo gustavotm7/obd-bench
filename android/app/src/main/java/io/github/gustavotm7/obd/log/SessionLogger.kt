@@ -88,9 +88,10 @@ class SessionLogger(dir: File, vehicleId: String, now: Date = Date()) {
                 if (sameFile) {
                     if (old.renameTo(f)) file = f
                 } else {
-                    val rows = old.readLines().drop(1)
+                    // The header is line 0.
+                    val from = old.useLines { l -> l.foldIndexed(1) { i, at, row -> if (",${Source.SYS},,connect," in row) i else at } }
                     val next = open(f)
-                    rows.drop(rows.indexOfLast { it.contains(",${Source.SYS},,connect,") }.coerceAtLeast(0)).forEach { next.write(it); next.newLine() }
+                    old.useLines { l -> l.drop(from).forEach { next.write(it); next.newLine() } }
                     writer.close()
                     writer = next
                     file = f

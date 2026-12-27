@@ -1,5 +1,6 @@
 package io.github.gustavotm7.obd.control
 
+import io.github.gustavotm7.obd.log.Source
 import android.content.Context
 import io.github.gustavotm7.obd.AppGraph
 import io.github.gustavotm7.obd.BuildConfig
@@ -86,7 +87,7 @@ class RecordController(private val g: AppGraph, private val context: Context, pr
             }
             withContext(Dispatchers.IO) {
                 g.logger.flush()
-                val record = CarRecord.fromLog(g.logger.file.readLines(), facts, modules, vin)
+                val record = CarRecord.fromLog(g.logger.file.useLines { l -> l.filter { ",${Source.CAN}," !in it }.toList() }, facts, modules, vin)
                 val dir = File(context.cacheDir, "reports").apply { mkdirs() }
                 File(dir, "OBDBench_car_${name.filter { it.isLetterOrDigit() }}_${fileStamp(System.currentTimeMillis())}.txt").apply { writeText(Scrub.text(record.encode())) }
             }
