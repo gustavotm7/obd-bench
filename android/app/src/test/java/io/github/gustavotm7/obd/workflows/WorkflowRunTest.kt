@@ -280,7 +280,7 @@ class WorkflowRunTest {
 
     @Test fun unreadCodesAreNotClean() {
         val f = highway(after = null) { }
-        assertTrue(titles(f), f.any { it.severity == Severity.WARN && "the ABS codes could not be read" in it.detail })
+        assertTrue(titles(f), f.any { it.severity == Severity.WARN && "The ABS codes could not be read" in it.detail })
     }
 
     @Test fun cancellingStopsTheWheelMonitor() = runBlocking {

@@ -43,8 +43,8 @@ def crashes():
     return log if APP in log else ""
 
 
-def nodes():
-    """What the screen says, with the middle of each text. Also what a screen reader would read."""
+def dump():
+    """Everything on the screen: (node, x, y) with the middle of each."""
     for _ in range(4):
         sh("uiautomator dump /sdcard/tour.xml > /dev/null 2>&1")
         xml = sh("cat /sdcard/tour.xml; rm -f /sdcard/tour.xml")
@@ -52,12 +52,28 @@ def nodes():
             out = []
             for n in ET.fromstring(xml[xml.index("<hierarchy"):]).iter("node"):
                 x1, y1, x2, y2 = map(int, re.findall(r"\d+", n.get("bounds")))
-                for t in {n.get("text"), n.get("content-desc")} - {"", None}:
-                    if x2 > x1 and y2 > y1:
-                        out.append((t, (x1 + x2) // 2, (y1 + y2) // 2, n.get("package")))
+                if x2 > x1 and y2 > y1:
+                    out.append((n, (x1 + x2) // 2, (y1 + y2) // 2))
             return out
         time.sleep(1)
     return []
+
+
+def nodes():
+    """What the screen says, with the middle of each text. Also what a screen reader would read."""
+    return [(t, x, y, n.get("package")) for n, x, y in dump() for t in {n.get("text"), n.get("content-desc")} - {"", None}]
+
+
+def write(field, text):
+    """Types into the input field with that number, counted from the top."""
+    fields = [(x, y) for n, x, y in dump() if n.get("class") == "android.widget.EditText"]
+    if len(fields) <= field:
+        fail(f"no input field {field}: {len(fields)} on the screen, {texts()[:20]}")
+    sh(f"input tap {fields[field][0]} {fields[field][1]}")
+    time.sleep(1.5 * SLOW)  # the keyboard comes up, and the window makes room
+    sh(f"input text {text}")
+    time.sleep(0.5 * SLOW)
+    alive(text)
 
 
 def texts():
@@ -267,12 +283,11 @@ press(TAB["Logs"], "Logs")
 see("OBD_", 30)
 # The drive just recorded, and what was fitted. Typing in a window: only a real Android shows whether that works.
 tap("Analyse")
-see("turn of the wheel", 60)
+time.sleep(6 * SLOW)
 tap("Note", scroll=True)
-tap("Spacer, mm (0: none)")
-sh("input text 1.6")
-tap("Sensor (new, old, part number)")
-sh("input text new")
+see("Setup at the rear left")
+write(1, "1.6")
+write(0, "new")
 shot("7-setup")
 tap("Save")
 see("sensor: new · spacer 1.6 mm · air gap not measured")
