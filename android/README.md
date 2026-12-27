@@ -168,7 +168,7 @@ Two more real drives with the rear left fault (`testdata/README.md`), and what t
   turns while the time differs, the report points to a part that turns with the wheel.
 - **One wheel turn: is the tone ring whole?** Each wheel's signal, laid over one turn tooth by tooth: one sharp step is a gap too
   wide, as in a cracked ring; a smooth wave is a ring or hub off centre; flat is healthy. It shows in any normal drive, without
-  a fault: 200 m above 30 km/h for a bad ring, 600 m for a healthy one. On the Genesis RL has a step of 0.7 to 1.0 pulses in
+  a fault: 200 m above 30 km/h for a crack, 600 m for a healthy ring or one off centre. On the Genesis RL has a step of 0.7 to 1.0 pulses in
   every drive, all other wheels at most 0.2. In the drive report (with a picture), in analysed logs, and live in the C1207 test.
 - **Tyres by the car's own speed:** Calibrate → Read the car's speed, at three steady speeds; from fewer it is "provisional".
 - **Fault and ring are two results.** A drive without a fault does not make a bad ring a good one: "No fault this drive, but the
@@ -187,6 +187,8 @@ Two more real drives with the rear left fault (`testdata/README.md`), and what t
   saving, screen off, and looks for holes in the log.
 - **Share sends the data with the result.** Guided tests, wheel report and analysed drives: the text, and a CSV with only the rows of
   that test or drive. No new button.
+- **Crack or off centre** is told by the shape over all teeth, no longer by the biggest step alone: on short drives a few noisy teeth
+  could turn a crack into "off centre" (3 of 74 pieces of the real drives, now none).
 - **After the phone has slept** the frames of long ago arrive all at once. What is missing in between counts as not recorded.
 - **Before and after a repair:** Logs → Analyse → Compare → the other drive. The tone ring comes first, both drives in one picture: a town drive is enough
   to see whether the new one is good. C1207 still needs the highway.

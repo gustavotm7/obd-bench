@@ -1,6 +1,8 @@
 package io.github.gustavotm7.obd.ui
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -15,8 +17,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -41,8 +45,12 @@ fun CurrentSetupRow(vm: MainViewModel) {
 @Composable
 fun SetupRow(setup: Setup, where: String, onSave: (Setup) -> Unit) {
     var editing by rememberSaveable { mutableStateOf(false) }
-    if (editing) return SetupFields(setup, where, onClose = { editing = false }) { editing = false; onSave(it) }
-    Row(Modifier.fillMaxWidth().clickable { editing = true }.heightIn(min = 44.dp), verticalAlignment = Alignment.CenterVertically) {
+    // The fields are longer than the screen: after them the page goes back to the line, to see what was saved.
+    var saved by remember { mutableStateOf(false) }
+    val here = remember { BringIntoViewRequester() }
+    if (editing) return SetupFields(setup, where, onClose = { editing = false }) { editing = false; saved = true; onSave(it) }
+    LaunchedEffect(saved) { if (saved) { here.bringIntoView(); saved = false } }
+    Row(Modifier.bringIntoViewRequester(here).fillMaxWidth().clickable { editing = true }.heightIn(min = 44.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(if (setup.isEmpty) "Setup: sensor, spacer, air gap, ring?" else setup.text(), Modifier.weight(1f).padding(end = 12.dp), color = Palette.muted, style = MaterialTheme.typography.bodySmall)
         Text(if (setup.isEmpty) "Note" else "Change", color = Palette.accent, style = MaterialTheme.typography.labelLarge)
     }

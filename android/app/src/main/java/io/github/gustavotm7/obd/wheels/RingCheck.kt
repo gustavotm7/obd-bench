@@ -39,13 +39,33 @@ class RingProfile(
     /** The biggest step from two teeth to the next two, with its sign. */
     val step: Double = teeth.indices.map { tooth(it) + tooth(it + 1) - tooth(it - 1) - tooth(it - 2) }.maxByOrNull { abs(it) }?.div(2) ?: 0.0
 
+    /**
+     * What lies closer to all the teeth: a saw tooth (one step, then slowly back) or a sine, each at its best place and
+     * height? True if the sine leaves [times] as much unexplained. The biggest step alone does not tell: on a short
+     * drive a few teeth stand out by chance.
+     */
+    private fun sawBefore(times: Double): Boolean {
+        val n = teeth.size
+        val mean = teeth.average()
+        val c = (0 until n).sumOf { (teeth[it] - mean) * cos(2 * PI * it / n) }
+        val s = (0 until n).sumOf { (teeth[it] - mean) * sin(2 * PI * it / n) }
+        // How much of the teeth each of them explains, as a sum of squares.
+        val sine = 2.0 / n * (c * c + s * s)
+        val slope = DoubleArray(n) { it - (n - 1) / 2.0 }
+        val saw = (0 until n).maxOf { from -> (0 until n).sumOf { (tooth(from + it) - mean) * slope[it] }.let { it * it } } / slope.sumOf { it * it }
+        val all = teeth.sumOf { (it - mean) * (it - mean) }
+        return all - sine > times * (all - saw)
+    }
+
     private fun tooth(i: Int) = teeth[(i + teeth.size) % teeth.size]
 
     val shape: Shape = run {
         val clear = once >= 0.1 && once >= 3 * background && once >= 3 * otherSide
         when {
-            clear && turns >= SURE_TURNS -> if (abs(step) >= 0.5 * (teeth.max() - teeth.min())) Shape.STEP else Shape.WAVE
-            turns < FLAT_TURNS || clear -> Shape.UNKNOWN
+            // On a short drive the crack must stand out clearly from a wave as well.
+            clear && turns >= SURE_TURNS && sawBefore(if (turns < FLAT_TURNS) 1.5 else 1.0) -> Shape.STEP
+            turns < FLAT_TURNS -> Shape.UNKNOWN
+            clear -> Shape.WAVE
             else -> Shape.FLAT
         }
     }
@@ -56,7 +76,7 @@ class RingProfile(
     val extraGapMm: Double? get() = if (shape == Shape.STEP && toothSpacingMm != null) abs(step) / pulsesPerTooth * toothSpacingMm else null
 
     companion object {
-        /** What a bad ring does shows in 200 m. To call one healthy takes 600 m: the less, the more noise. */
+        /** A crack shows in 200 m. To call a ring healthy, or off centre, takes 600 m: over less, chance looks like a weak wave. */
         const val SURE_TURNS = 100.0
         const val FLAT_TURNS = 300.0
         const val GAP_ERROR_MM = 0.5

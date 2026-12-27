@@ -72,7 +72,7 @@ A wheel's pulses, minus those that the wheels of the other axle let expect, with
 - **Roughly how wide:** step / 2 × tooth spacing. With 5.5 mm (from a 3D scan of the ring) that is 1.9 to 2.7 mm more than the other spaces, ± 0.5 mm. Approximate.
 - **"No fault" and "healthy ring" are two results.** The drive of Dec 26 has no fault and no code, and still the step: "No fault this drive, but the RL ring has an uneven gap. Not fixed."
 - A smooth wave would be a ring or hub off centre. Flat is healthy. (A missing tooth would show in RL/RR.)
-- It needs no fault and no special drive: 200 m above 30 km/h show a bad ring, 600 m a healthy one. **This is the main test before and after the axle change.** Until the axle is out, the crack itself is a strong suspicion.
+- It needs no fault and no special drive: 200 m above 30 km/h show a crack, 600 m a healthy ring or one off centre. **This is the main test before and after the axle change.** Until the axle is out, the crack itself is a strong suspicion.
 - It needs the right unwrapping. With 256 instead of 255 each wrap adds a pulse, which moves the place on the ring: the step of 0.94 becomes 0.11.
 
 ## What the hand-turn log is good for

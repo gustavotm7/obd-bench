@@ -127,6 +127,51 @@ class Dec22Test {
         }
     }
 
+    /**
+     * Short drives: the real ones in pieces of 100 to 300 turns. The cracked ring is a crack in each piece that says
+     * anything, and with a ring off centre in its place it is that. No other wheel is ever called bad.
+     */
+    @Test fun shortPiecesTellTheSame() {
+        val cfg = Vehicles.GenesisBK2.wheels!!
+        for (offCentre in listOf(false, true)) {
+            val shapes = sortedMapOf<RingProfile.Shape, Int>()
+            val chance = java.util.Random(1)
+            for (name in listOf("genesis_20261226_180853.csv.gz", "genesis_20261222_123527.csv.gz", "genesis_20261222_232630.csv.gz", "genesis_4b1_highway_faults.csv", "genesis_4b1_city_clean.csv")) for (turns in listOf(100, 200, 300)) {
+                val calc = PulseSpeedCalculator(cfg, 2.0)
+                val plain = PulseSpeedCalculator(cfg, 2.0)
+                var check = RingCheck(cfg)
+                var way = 0L
+                var shown = 0L
+                var last = -1
+                Recorded.drive(name).frames.forEachIndexed { n, f ->
+                    if (f.startsWindow) calc.windowStarts()
+                    val c = f.data.copyOf(4)
+                    if (offCentre) {
+                        // It turns like the rear right one, half a pulse ahead on one side of the turn and behind on the other. Where
+                        // between two pulses the wheel stands when the frame is sent is chance.
+                        // Where frames are missing the counter may have gone round more than once: the calculation knows.
+                        if (f.startsWindow) plain.windowStarts()
+                        way += plain.onFrame(f.tMs, c.copyOf()).deltas?.get(RR) ?: if (last < 0) 0 else (c[RR] - last + 255) % 255
+                        last = c[RR]
+                        shown = maxOf(shown, (way + 1 + chance.nextDouble() + 0.5 * Math.sin(2 * Math.PI * way / 94)).toLong())
+                        c[RL] = Math.floorMod(shown + c[RR] - way, 255L).toInt()
+                    }
+                    check.onStep(calc.onFrame(f.tMs, c))
+                    val r = if (n % 25 == 0) check.result() else null
+                    if (r != null && r[RL].turns >= turns) {
+                        shapes.merge(r[RL].shape, 1, Int::plus)
+                        assertTrue("$name at $n: " + r.joinToString { "${WHEELS[it.wheel]} ${it.shape} ${it.once} ${it.background}" }, r.none { it.wheel != RL && it.bad })
+                        check = RingCheck(cfg)
+                    }
+                }
+            }
+            println("PIECES off centre $offCentre: $shapes")
+            val right = if (offCentre) RingProfile.Shape.WAVE else RingProfile.Shape.STEP
+            assertTrue("$shapes", (shapes[right] ?: 0) > if (offCentre) 20 else 60)
+            assertTrue("$shapes", shapes.keys.all { it == right || it == RingProfile.Shape.UNKNOWN })
+        }
+    }
+
     /** Unwrapped with 256 steps, each wrap adds a pulse, which moves the place on the ring: the step smears away. */
     @Test fun theOldUnwrappingHidTheRing() {
         for (name in listOf("genesis_20261226_180853.csv.gz", "genesis_20261222_123527.csv.gz", "genesis_20261222_232630.csv.gz", "genesis_4b1_highway_faults.csv", "genesis_4b1_city_clean.csv")) {
