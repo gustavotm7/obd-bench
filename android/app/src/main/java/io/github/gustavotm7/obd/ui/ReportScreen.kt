@@ -106,6 +106,11 @@ fun ReportScreen(vm: MainViewModel, onBack: () -> Unit) {
             if (more) notes.forEach { FindingRow(it) }
             Spacer(Modifier.height(8.dp))
         }
+        val withVin by vm.shareVin.on.collectAsStateWithLifecycle()
+        Text(
+            if (withVin) "Shared with the VIN · leave it out" else "Shared without the VIN · put it in", color = Palette.accent, style = MaterialTheme.typography.labelLarge,
+            modifier = Modifier.fillMaxWidth().clickable { vm.shareVin.set(!withVin) }.heightIn(min = 44.dp).padding(horizontal = 16.dp, vertical = 12.dp),
+        )
         ActionBar {
             BarButton("Share PDF", { scope.launch { vm.reports.writePdf()?.let { sharePdf(context, it) } } }, 1.6f, main = true, enabled = st.busy == null)
             BarButton("Text", { shareText(context, "Vehicle report", InspectionReport.text(vm.reports.report())) }, enabled = st.busy == null)

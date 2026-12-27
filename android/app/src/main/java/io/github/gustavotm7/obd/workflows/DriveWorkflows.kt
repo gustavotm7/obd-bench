@@ -5,11 +5,14 @@ import io.github.gustavotm7.obd.obd.Power
 import io.github.gustavotm7.obd.util.rangeShown
 import io.github.gustavotm7.obd.util.shown
 import io.github.gustavotm7.obd.vehicles.VehicleProfile
-import io.github.gustavotm7.obd.wheels.FL
-import io.github.gustavotm7.obd.wheels.FR
+import io.github.gustavotm7.obd.wheels.DriveReport
 import io.github.gustavotm7.obd.wheels.RL
 import io.github.gustavotm7.obd.wheels.RR
+import io.github.gustavotm7.obd.wheels.RingProfile
+import io.github.gustavotm7.obd.wheels.Setup
 import io.github.gustavotm7.obd.wheels.WheelMonitor
+import io.github.gustavotm7.obd.wheels.WheelState
+import java.io.IOException
 import java.util.Locale
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -95,7 +98,7 @@ interface AbsAccess {
 }
 
 /** Genesis RL wheel speed sensor (C1207): inspection checklist, codes, highway reproduction drive. */
-class WheelSensorWorkflow(private val wheels: WheelMonitor, private val abs: AbsAccess) : Workflow("Wheel speed sensor (C1207)", listOf("Inspect", "Drive")) {
+class WheelSensorWorkflow(private val wheels: WheelMonitor, private val abs: AbsAccess, private val setup: () -> Setup = { Setup() }) : Workflow("Wheel speed sensor (C1207)", listOf("Inspect", "Drive")) {
     override suspend fun run(): List<Finding> {
         val choice = coroutineScope {
             val codes = async { abs.read() }
@@ -114,39 +117,37 @@ class WheelSensorWorkflow(private val wheels: WheelMonitor, private val abs: Abs
                 )
             }.also { codes.cancel() }
         }
+        var cleared = false
         val problems = ticked.sorted().map { CHECKS[it].title }
         result(0, if (problems.isEmpty()) "nothing found" else "${problems.size} found")
         if (choice == End.PRIMARY) {
             show(StepView(1, "Clearing the ABS codes"))
-            if (abs.clear()) wheels.codesCleared()
+            cleared = abs.clear()
+            if (cleared) wheels.codesCleared()
         }
 
         val startedHere = !wheels.isRunning
-        // A run started here begins with an empty report; a run already going keeps its faults.
-        val onsetsAtStart = if (startedHere) 0 else wheels.state.value.report?.faults?.size ?: 0
+        // A run started here begins with an empty report; a run already going keeps its own.
+        val before = if (startedHere) null else wheels.state.value.report
+        val onsetsAtStart = before?.faults?.size ?: 0
+        // Only what was recorded counts: a monitor that has stopped sees no fault either.
+        fun km95(st: WheelState) = (st.report?.fastKm ?: 0.0) - (before?.fastKm ?: 0.0)
         wheels.start()
-        var km95 = 0.0
-        val t0 = System.nanoTime()
-        var last = t0
+        if (!wheels.isRunning) throw IOException(wheels.state.value.error ?: "The wheel monitor did not start")
         try {
             await(
-                sample = {
-                    val st = wheels.state.value
-                    val now = System.nanoTime()
-                    val front = st.speeds?.let { (it[FL] + it[FR]) / 2 }
-                    if (front != null && front >= 95) km95 += front / 3600 * ((now - last) / 1e9)
-                    last = now
-                    st
-                },
-                maxS = 2 * 60 * 60.0, everyMs = (500 * timeScale).toLong().coerceAtLeast(20), seen = { (it.report?.faults?.size ?: 0) > onsetsAtStart },
+                sample = { wheels.state.value },
+                maxS = 2 * 60 * 60.0, everyMs = (500 * timeScale).toLong().coerceAtLeast(20),
+                seen = { (it.report?.faults?.size ?: 0) > onsetsAtStart || !wheels.isRunning },
             ) { st ->
                 val sp = st?.speeds
                 StepView(
-                    1, "Drive at ${rangeShown(100, 120, "km/h")} where legal", "Ends by itself at the first fault.", big = shown(sp?.get(RL), "km/h", 1),
+                    1, "Drive at ${rangeShown(100, 120, "km/h")} where legal", "Ends by itself at the first fault, at whatever speed.", big = shown(sp?.get(RL), "km/h", 1),
                     readouts = listOf(
                         Readout("Rear right", shown(sp?.get(RR), "km/h", 1)),
                         Readout("Left / right", if (sp != null && sp[RR] > 1) "%.3f".format(Locale.US, sp[RL] / sp[RR]) else "–"),
-                        Readout("Above ${shown(95.0, "km/h")}", shown(km95, "km", 1)),
+                        ring(st?.report),
+                        Readout("Above ${shown(95.0, "km/h")}", shown(st?.let(::km95) ?: 0.0, "km", 1)),
                         Readout("Monitor", st?.status ?: "starting"),
                     ),
                     secondary = "Finish", ask = Ask.DRIVE,
@@ -156,17 +157,36 @@ class WheelSensorWorkflow(private val wheels: WheelMonitor, private val abs: Abs
             if (startedHere) wheels.stop()
         }
         if (startedHere) while (wheels.isRunning) delay(100)
-        val faults = wheels.state.value.report?.faults.orEmpty().drop(onsetsAtStart)
-        val out = WheelDriveAnalysis.evaluate(faults.mapNotNull { it.speedKmh }, km95, (System.nanoTime() - t0) / 6e10, problems).toMutableList()
-        abs.read()?.forEach { (code, tags) -> out += Finding(Severity.WARN, "ABS code $code", tags) }
-        return out.sorted()
+        val end = wheels.state.value
+        val r = end.report
+        return WheelDriveAnalysis.evaluate(
+            WheelDrive(
+                faults = r?.faults.orEmpty().drop(onsetsAtStart), fastKm = km95(end),
+                recordedS = (r?.recordedS ?: 0.0) - (before?.recordedS ?: 0.0), missedS = (r?.missedS ?: 0.0) - (before?.missedS ?: 0.0),
+                rlRr = r?.rlRrStraight, endedBy = if (wheels.isRunning) null else end.error, tooShort = r?.tooShort(), ringResult = r?.ringResult(), ringDetail = r?.ringDetail().orEmpty(), setup = setup(), ringHealthy = r?.ring(RL)?.shape == RingProfile.Shape.FLAT,
+                cleared = cleared, codes = abs.read(), problems = problems,
+            ),
+        )
+    }
+
+    /** The rear left tone ring shows after some hundred metres, long before a fault. */
+    private fun ring(r: DriveReport?): Readout {
+        val p = r?.ring(RL)
+        return Readout(
+            "Tone ring", when {
+                p == null -> "drive above ${shown(30.0, "km/h")}"
+                p.shape == RingProfile.Shape.UNKNOWN -> "measuring, %.0f turns".format(Locale.US, p.turns)
+                else -> r.ringState(RL)
+            },
+            if (p?.bad == true) Severity.BAD else null,
+        )
     }
 
     private companion object {
         val CHECKS get() = listOf(
-            Check("Wiring and connector", "Seated and clean, no corrosion; harness along the strut not chafed or pinched."),
-            Check("Air gap and bolt", "Sensor flat, mounting face clean; $GAP_AND_BOLT."),
-            Check("Tone ring and bearing", "Ring clean, no cracked or missing teeth; no play at 12 and 6 o'clock."),
+            Check("Tone ring and air gap", "Through the sensor hole, over one full turn of the hub: a cracked tooth or ring, packed rust, uneven spacing? 47 teeth; $GAP_AND_BOLT. Measure the air gap and note it in the setup."),
+            Check("Wheel bearing", "No play at 12 and 6 o'clock."),
+            Check("Connector and wiring", "Seated and clean, no corrosion; harness along the strut not chafed or pinched."),
         )
     }
 }

@@ -5,7 +5,7 @@ count. "Not tried" means exactly that.
 
 | Car | Adapter | Protocol | Modules found | Codes read | Compared with a professional tool | Record |
 |---|---|---|---|---|---|---|
-| 2014 Hyundai Genesis Coupe 2.0T (BK2) | Veepeak OBDCheck BLE (ELM327 v1.5 clone) | CAN 11-bit, 500 kbps | Not on file yet | Engine, ABS/ESC (C1207, C1513) | No | None yet |
+| 2014 Hyundai Genesis Coupe 2.0T (BK2) | Veepeak OBDCheck BLE (ELM327 v1.5 clone) | CAN 11-bit, 500 kbps | Engine 7E0, ABS/ESC 7D1, 7D2 (probably the airbag, not confirmed), climate 7B3 (gives its part number, not its codes); the cluster (7C6) is silent | Engine, ABS/ESC, 7D2 | No | None yet |
 
 **Expected to work, not tried on a car:**
 

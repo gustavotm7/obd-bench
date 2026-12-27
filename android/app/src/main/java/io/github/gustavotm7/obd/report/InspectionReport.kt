@@ -1,8 +1,10 @@
 package io.github.gustavotm7.obd.report
 
+import io.github.gustavotm7.obd.diag.Dtc
 import io.github.gustavotm7.obd.diag.DtcDescriptions
 import io.github.gustavotm7.obd.diag.Ecu
 import io.github.gustavotm7.obd.obd.ObdService
+import io.github.gustavotm7.obd.support.Scrub
 import io.github.gustavotm7.obd.util.distanceShown
 import io.github.gustavotm7.obd.util.plural
 import io.github.gustavotm7.obd.vin.Brand
@@ -27,8 +29,11 @@ data class ReportInput(
     val recalls: List<Nhtsa.Recall>? = null,
     /** Read from the demo or a replay: the report says so first. */
     val simulated: Boolean = false,
+    /** The VIN is compared, but not written anywhere. */
+    val hideVin: Boolean = false,
 ) {
     val title: String get() = "Vehicle report"
+    fun say(s: String): String = if (hideVin) Scrub.hide(s) else s
 }
 
 /** One block of a report section. */
@@ -52,7 +57,15 @@ object InspectionReport {
         if (r.simulated) Section("Demo data", listOf(Line.Item(Severity.WARN, "Not a real car", "Made with the demo adapter or a replay."))) else null,
         Section("Verdict", r.findings.map { Line.Item(it.severity, it.title, it.detail) }),
         vehicle(r), codes(r.data), readiness(r.data), monitors(r.data), parts(r.data), recalls(r),
-    )
+    ).map { s -> if (r.hideVin) s.copy(lines = s.lines.map { hidden(r, it) }) else s }
+
+    private fun hidden(r: ReportInput, l: Line): Line = when (l) {
+        // Also one that was typed wrong and does not look like a VIN.
+        is Line.Kv -> l.copy(value = if (l.key.startsWith("VIN (")) l.value.replace(Regex("^\\S+"), "hidden") else r.say(l.value))
+        is Line.Para -> l.copy(text = r.say(l.text))
+        is Line.Item -> l.copy(title = r.say(l.title), detail = r.say(l.detail).replace("VIN_REMOVED", "hidden"))
+        is Line.Code -> l
+    }
 
     private fun vehicle(r: ReportInput): Section {
         val d = r.data
@@ -89,7 +102,7 @@ object InspectionReport {
         val d = f.dtc
         val desc = (d.description ?: DtcDescriptions.structure(d.code)) +
             (DtcDescriptions.failureType(d.failureType)?.let { " · $it" } ?: "")
-        val sev = if (f.tags.any { it in setOf("Active", "Confirmed", "Stored", Ecu.PERMANENT) }) Severity.BAD else Severity.WARN
+        val sev = if (f.tags.any { it in setOf("Active", "Confirmed", "Stored", Ecu.PERMANENT) || it.startsWith(Dtc.RAW) }) Severity.BAD else Severity.WARN
         return Line.Code(d.code + (d.failureType?.let { "-%02X".format(it) } ?: ""), desc, f.tags, sev)
     }
 

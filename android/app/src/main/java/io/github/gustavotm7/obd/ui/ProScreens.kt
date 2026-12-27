@@ -305,7 +305,7 @@ fun CaptureScreen(vm: MainViewModel, onConnect: () -> Unit) {
                             Text("${fmt.format(Date(c.wall))} · ${Virtual.short(c.channel)} peak ${shown(c.peak, Virtual.unit(c.channel), 2)}", color = Palette.ink)
                             Text(c.file.name, style = Mono.copy(fontSize = 11.sp), color = Palette.muted)
                         }
-                        TextButton(onClick = { shareCsv(context, c.file) }) { Text("Share") }
+                        TextButton(onClick = { shareLog(context, c.file) }) { Text("Share") }
                     }
                 }
             }

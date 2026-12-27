@@ -1,7 +1,10 @@
 # Car test: Genesis Coupe, 15 minutes
 
-Everything built since build 38 has only met simulated cars. This is the list for one visit to the car, most important
-first. Stop whenever you like: every line helps by itself. "As before" means as in the build you used last.
+This is the list for one visit to the car, most important first. Stop whenever you like: every line helps by itself.
+"As before" means as in the build you used last.
+
+**Seen on 2026-12-26 with build 62:** lines 1 and 3 are right (connected in 3 seconds, engine, ABS and airbag codes
+read), and the wheels count when turned by hand. Not tried yet: the report, the engine running, a drive.
 
 **Before you start:** install the latest build over the old one from
 [the download page](https://github.com/gustavotm7/obd-bench/releases/tag/android-debug). The version is at the
@@ -31,6 +34,29 @@ bottom of the connection page (button at the top right).
 |---|---|---|
 | 9 | **Tools → Wheel speeds** | Four similar speeds, near the speedometer; no fault unless there is one |
 | 10 | Stop, look at the drive report | Top speed close to what you drove |
+
+## The rear left ring (a passenger holds the phone)
+
+First **Setup** on the wheel speeds page: sensor, spacer, the air gap you measured, axle or ring. It goes into the log.
+
+Only with a build after 62: that one could stop recording without a word, and took the speed from the arrival of the
+frames.
+
+**In town first:** open **Tools → Wheel speeds** and drive 1 km above 30 km/h, then **Report**. "One turn of the wheel" shows RL
+with one sharp step (0.7 to 1.0 pulses until now, in every drive) and RR flat. After the axle change both should be flat, and
+the step below 0.25. This is the main test of the repair; it needs no fault. Send that log as well: it will be the healthy
+reference.
+
+**Then the highway:**
+
+| # | Do | Right if |
+|---|---|---|
+| 11 | **Tools → Wheel sensor → Clear codes, drive** | RL and RR count together, "Above 95 km/h" goes up |
+| 12 | Drive at 100–120 km/h where legal, at least 20 km | It ends by itself at the first fault, with speed, distance and wheel turns since the clear; or tap Finish: "this looks fixed" only after 20 km above 95 km/h, with left like right and no C1207 |
+| 13 | Look at the result | No line "The recording ended by itself", and little or nothing "not recorded" |
+
+Do it before and after the repair, on the same road. **Logs → Analyse**, then **Compare with another log**, puts the
+two side by side.
 
 ## Then send
 

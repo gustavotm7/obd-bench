@@ -9,6 +9,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -59,6 +60,8 @@ import io.github.gustavotm7.obd.util.valueShown
 import io.github.gustavotm7.obd.wheels.EventType
 import io.github.gustavotm7.obd.wheels.HistPoint
 import io.github.gustavotm7.obd.wheels.RL
+import io.github.gustavotm7.obd.wheels.RR
+import io.github.gustavotm7.obd.wheels.RingProfile
 import io.github.gustavotm7.obd.wheels.WHEELS
 import io.github.gustavotm7.obd.wheels.WheelState
 import java.text.SimpleDateFormat
@@ -132,7 +135,7 @@ private fun LiveView(
 ) {
     Column(Modifier.fillMaxSize()) {
         Column(
-            Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp),
+            Modifier.weight(1f).imePadding().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Text(
@@ -140,6 +143,8 @@ private fun LiveView(
                 color = if (st.error != null) Palette.bad else Palette.muted,
                 style = MaterialTheme.typography.bodyMedium,
             )
+
+            CurrentSetupRow(vm)
 
             st.promptAbs?.let { FaultBanner(vm, it.message) }
 
@@ -169,7 +174,7 @@ private fun LiveView(
                             "${fmt.format(Date(e.wallMs))}  ${e.message}",
                             style = Mono,
                             color = when (e.type) {
-                                EventType.FAULT_ONSET -> Palette.bad
+                                EventType.FAULT_ONSET, EventType.LATCHED_AT_START -> Palette.bad
                                 EventType.STALL, EventType.DEVIATION -> Palette.warn
                                 EventType.RESUMED -> Palette.ok
                             },
@@ -231,7 +236,7 @@ private fun WheelTile(i: Int, st: WheelState, modifier: Modifier) {
             Text(WHEELS[i], color = WHEEL_COLORS[i], fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
             if (latched) {
                 Text("LATCHED", fontSize = 30.sp, fontWeight = FontWeight.Bold, lineHeight = 44.sp, color = Palette.bad)
-                Text("frozen by ABS module", style = MaterialTheme.typography.labelSmall, color = Palette.bad)
+                Text("invalid (FF) until cleared", style = MaterialTheme.typography.labelSmall, color = Palette.bad)
             } else {
                 Text(
                     numberShown(st.speeds?.get(i), "km/h", 1),
@@ -282,6 +287,37 @@ fun SpeedChart(history: List<HistPoint>, nowMs: Long, modifier: Modifier) {
     }
 }
 
+/** One turn of the rear wheels, tooth by tooth: a line for a healthy ring, one sharp step for a cracked one. */
+@Composable
+fun RingChart(rings: List<RingProfile>) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Label("One turn of the wheel (pulses)")
+        Spacer(Modifier.weight(1f))
+        for (w in listOf(RL, RR)) {
+            Box(Modifier.size(10.dp).clip(CircleShape).background(WHEEL_COLORS[w]))
+            Text(" ${WHEELS[w]}  ", style = MaterialTheme.typography.labelSmall, color = Palette.muted)
+        }
+    }
+    Spacer(Modifier.height(8.dp))
+    val density = LocalDensity.current
+    val paint = Paint().apply { color = Palette.muted.toArgb(); textSize = with(density) { 11.sp.toPx() }; isAntiAlias = true }
+    Canvas(Modifier.fillMaxWidth().height(110.dp)) {
+        val left = with(density) { 30.dp.toPx() }
+        fun y(v: Double) = (size.height * (0.5 - v.coerceIn(-1.0, 1.0) * 0.45)).toFloat()
+        for (v in listOf(-1.0, 0.0, 1.0)) {
+            drawLine(Palette.line, Offset(left, y(v)), Offset(size.width, y(v)), strokeWidth = 1f)
+            drawContext.canvas.nativeCanvas.drawText("%+.0f".format(Locale.US, v).replace("+0", "0"), 0f, y(v) + 4f, paint)
+        }
+        for (w in listOf(RR, RL)) {
+            val t = rings[w].teeth
+            val p = Path()
+            t.forEachIndexed { i, v -> (left + (size.width - left) * i / (t.size - 1)).let { x -> if (i == 0) p.moveTo(x, y(v)) else p.lineTo(x, y(v)) } }
+            drawPath(p, WHEEL_COLORS[w], style = Stroke(width = with(density) { (if (w == RL) 3.dp else 1.5.dp).toPx() }))
+        }
+    }
+    Text(rings.joinToString("  ·  ") { "${WHEELS[it.wheel]} step %.2f".format(Locale.US, kotlin.math.abs(it.step)) } + "  ·  %.0f turns".format(Locale.US, rings[RL].turns), color = Palette.muted, style = MaterialTheme.typography.labelMedium)
+}
+
 @Composable
 private fun ReportView(st: WheelState, onBack: () -> Unit) {
     val context = LocalContext.current
@@ -299,7 +335,9 @@ private fun ReportView(st: WheelState, onBack: () -> Unit) {
         SectionCard {
             Label(if (st.running) "Drive report (live)" else "Drive report")
             Text(r.verdict(), style = MaterialTheme.typography.titleMedium)
+            listOfNotNull(r.ringDetail(), r.sameTurns()).forEach { Text(it, Modifier.padding(top = 6.dp), color = Palette.warn, style = MaterialTheme.typography.bodyMedium) }
         }
+        r.rings?.let { SectionCard { RingChart(it) } }
         SectionCard {
             r.lines().forEach { (k, v) ->
                 Row(Modifier.fillMaxWidth().padding(vertical = 3.dp)) {
@@ -314,7 +352,7 @@ private fun ReportView(st: WheelState, onBack: () -> Unit) {
                 "The full frames are in the session CSV.",
             color = Palette.muted, style = MaterialTheme.typography.labelMedium,
         )
-        BigButton("Share report", { shareText(context, "Wheel speed report", r.verdict() + "\n\n" + r.toText()) })
+        BigButton("Share report", { shareText(context, "Wheel speed report", listOfNotNull(r.verdict(), r.ringDetail(), r.sameTurns()).joinToString("\n") + "\n\n" + r.toText()) })
         Spacer(Modifier.height(12.dp))
     }
 }
@@ -330,7 +368,7 @@ private fun FaultBanner(vm: MainViewModel, message: String) {
             Text("Wheel sensor fault", color = Palette.bad, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
             Text(message)
             Text(
-                "The ABS module keeps this counter frozen until its code is cleared or the ignition is cycled.",
+                "The ABS module keeps this wheel marked as invalid until its code is cleared or the ignition is cycled.",
                 color = Palette.muted, style = MaterialTheme.typography.bodySmall,
             )
             Spacer(Modifier.height(12.dp))

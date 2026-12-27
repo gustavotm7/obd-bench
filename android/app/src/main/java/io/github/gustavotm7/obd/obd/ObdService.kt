@@ -15,6 +15,7 @@ import java.util.Locale
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withContext
 
 /** Codes from mode 03 (stored), 07 (pending) or 0A (permanent). */
@@ -496,11 +497,48 @@ class ObdService(
         out
     }
 
-    /** Adapter supply voltage at the OBD socket (ATRV), or null. Fast: one AT command. */
-    suspend fun voltage(): Double? = withAdapter {
+    /** The battery at one moment: as the adapter measures it, and as the engine computer does (PID 42). */
+    data class Supply(val adapter: Double, val ecu: Double, val connection: Long) {
+        /**
+         * What the adapter's reading lacks. The computer cannot see more than the battery has, so an adapter
+         * that shows less reads too low: cheap ones do, by up to a volt. The other way round is no proof: the
+         * computer's own supply may have a bad connection.
+         */
+        val lacking: Double get() = (ecu - adapter).takeIf { it in 0.15..2.0 } ?: 0.0
+        val volts: Double get() = adapter + lacking
+    }
+
+    private val _supply = MutableStateFlow<Supply?>(null)
+
+    /** The last [checkSupply]; it may be from an earlier connection. */
+    val supply: StateFlow<Supply?> = _supply.asStateFlow()
+
+    /** Battery voltage at the OBD socket, or null: the adapter's (ATRV), corrected with the last [checkSupply]. Fast. */
+    suspend fun voltage(): Double? = adapterVoltage()?.let { v -> v + (_supply.value?.takeIf { it.connection == session.connectionId }?.lacking ?: 0.0) }
+
+    private suspend fun adapterVoltage(): Double? = withAdapter {
         // No adapter works below 5 V: a number like that has lost its first digit.
         fun volts(r: ElmResponse) = if (r.ok) VOLTS.matchEntire(r.text.trim())?.groupValues?.get(1)?.toDoubleOrNull()?.takeIf { it >= 5 } else null
         volts(ask("ATRV", 1000) { volts(it) != null })
+    }
+
+    /**
+     * Compares the adapter's voltage with the engine computer's, three times. Null, and nothing changes,
+     * if the computer does not tell, or the voltage is not steady: then the two are not of one moment.
+     */
+    suspend fun checkSupply(): Supply? {
+        if (0x42 !in supportedPids()) return null
+        val adapter = mutableListOf<Double>()
+        val ecu = mutableListOf<Double>()
+        repeat(3) {
+            adapter += adapterVoltage() ?: return null
+            ecu += readLive(listOf(0x0C, 0x42))[0x42]?.value ?: return null
+        }
+        if (adapter.max() - adapter.min() > STEADY_V || ecu.max() - ecu.min() > STEADY_V) return null
+        return Supply(adapter.sorted()[1], ecu.sorted()[1], session.connectionId).also {
+            _supply.value = it
+            log("supply", "adapter %.1f V, engine computer %.2f V".format(Locale.US, it.adapter, it.ecu))
+        }
     }
 
     /**
@@ -760,6 +798,8 @@ class ObdService(
     companion object {
         /** ATDPN: the number, after an A if it was found by searching. */
         private val PROTOCOL = Regex("A?[1-9A-C]", RegexOption.IGNORE_CASE)
+        /** More change than this between three readings is a change in the car, not in the measuring. */
+        private const val STEADY_V = 0.25
         private val VOLTS = Regex("(\\d{1,2}\\.\\d{1,2})V?", RegexOption.IGNORE_CASE)
         private val VIN = Regex("[A-HJ-NPR-Z0-9]{17}")
 

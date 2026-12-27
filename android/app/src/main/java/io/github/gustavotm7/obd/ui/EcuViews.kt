@@ -185,8 +185,8 @@ fun CodeDetail(vm: MainViewModel, ecu: Ecu, found: Ecu.Found, onClose: () -> Uni
         HorizontalDivider(color = Palette.line)
         KV("ECU", ecu.name, mono = false)
         ecu.address?.let { KV("Address", "${it.req} / ${it.resp}") }
-        KV("Status", found.tags.joinToString().ifEmpty { "–" } + if (d.protocol != Dtc.Protocol.OBD) "  ${d.statusHex} (${d.protocol})" else "", mono = false)
-        if (d.statusText.isNotEmpty()) Text(d.statusText, style = MaterialTheme.typography.bodySmall, color = Palette.muted)
+        KV("Status", found.tags.joinToString { it.removePrefix(Dtc.RAW) }.ifEmpty { "–" } + (if (d.protocol == Dtc.Protocol.UDS) "  ${d.statusHex}" else "") + (if (d.protocol != Dtc.Protocol.OBD) " (${d.protocol})" else ""), mono = false)
+        if (d.statusText.isNotEmpty()) Text((if (d.protocol == Dtc.Protocol.KWP) "By the standard, not confirmed for each car: " else "") + d.statusText, style = MaterialTheme.typography.bodySmall, color = Palette.muted)
         d.failureType?.let { KV("Failure type", "%02X".format(it) + (DtcDescriptions.failureType(it)?.let { t -> " · $t" } ?: "")) }
         ecu.module?.partNumber?.let { KV("Part number", it) }
         if (Ecu.PERMANENT in found.tags) {

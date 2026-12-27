@@ -157,7 +157,7 @@ object Ecus {
     private fun merge(obd: List<Ecu.Found>, m: ModuleInfo?): List<Ecu.Found> {
         val own = m?.codes?.codes.orEmpty().map { Ecu.Found(it, it.chips) }
         return (obd + own).groupBy { it.dtc.code }.map { (_, same) ->
-            Ecu.Found(same.last().dtc, same.flatMap { it.tags }.distinct())
+            Ecu.Found(same.last().dtc, same.flatMap { it.tags }.distinct().let { t -> t.filterNot { it.startsWith(Dtc.RAW) }.ifEmpty { t } })
         }
     }
 }

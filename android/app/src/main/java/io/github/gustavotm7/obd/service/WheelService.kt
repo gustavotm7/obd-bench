@@ -74,6 +74,7 @@ class WheelService : Service() {
                 if (!st.running) {
                     // About to start, or at its very end. A start shows as a new state, which cancels this.
                     wheels.join()
+                    wheels.state.value.error?.let(::postStopped)
                     ServiceCompat.stopForeground(this@WheelService, ServiceCompat.STOP_FOREGROUND_REMOVE)
                     stopSelf()
                     return@collectLatest
@@ -89,7 +90,13 @@ class WheelService : Service() {
     }
 
     /** A heads-up notification for each fault onset, so it is seen with the screen off. */
-    private fun postFault(e: WheelEvent) {
+    private fun postFault(e: WheelEvent) =
+        alert(FAULT_ID_BASE + (e.tMs % 1000).toInt(), "${WHEELS[e.wheel]} wheel sensor fault", e.message + ". Read and clear the ABS codes to resume it.")
+
+    /** The recording ended by itself: on the road this must not go unnoticed. */
+    private fun postStopped(why: String) = alert(FAULT_ID_BASE - 1, "Wheel recording ended", why)
+
+    private fun alert(id: Int, title: String, text: String) {
         ensureChannel(this)
         val open = PendingIntent.getActivity(
             this, 2, Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
@@ -97,15 +104,15 @@ class WheelService : Service() {
         )
         val n = NotificationCompat.Builder(this, FAULT_CHANNEL)
             .setSmallIcon(R.drawable.ic_stat_wheel)
-            .setContentTitle("${WHEELS[e.wheel]} wheel sensor fault")
-            .setContentText(e.message + ". Read and clear the ABS codes to resume it.")
-            .setStyle(NotificationCompat.BigTextStyle().bigText(e.message + ". Read and clear the ABS codes to resume it."))
+            .setContentTitle(title)
+            .setContentText(text)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(text))
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setCategory(NotificationCompat.CATEGORY_ALARM)
             .setContentIntent(open)
             .setAutoCancel(true)
             .build()
-        runCatching { getSystemService(NotificationManager::class.java).notify(FAULT_ID_BASE + (e.tMs % 1000).toInt(), n) }
+        runCatching { getSystemService(NotificationManager::class.java).notify(id, n) }
     }
 
     override fun onDestroy() {
@@ -173,7 +180,7 @@ class WheelService : Service() {
             if (nm.getNotificationChannel(FAULT_CHANNEL) == null) {
                 nm.createNotificationChannel(
                     NotificationChannel(FAULT_CHANNEL, "Wheel faults", NotificationManager.IMPORTANCE_HIGH).apply {
-                        description = "A wheel speed sensor fault was detected"
+                        description = "A wheel speed sensor fault was detected, or the recording ended by itself"
                     },
                 )
             }

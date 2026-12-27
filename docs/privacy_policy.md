@@ -23,6 +23,7 @@ The app switches Android's cloud backup off for all of this.
 ## What leaves your phone
 
 1. **What you share.** Reports, logs, problem reports and car records go only to whom you choose in Android's share menu.
+   Reports and logs leave out the VIN and the adapter's Bluetooth address, unless you switch on "Share files and reports with the VIN".
    Problem reports and car records leave out the last six characters of the VIN; problem reports also leave out
    positions. PDF reports and logs contain them.
 2. **Recalls online.** If you tap it and agree, the VIN goes to the US road safety agency NHTSA (vpic.nhtsa.dot.gov), and

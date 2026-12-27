@@ -86,6 +86,7 @@ private fun BusyView(text: String, onCancel: () -> Unit) {
 
 @Composable
 private fun ConnectedView(vm: MainViewModel, info: AdapterInfo, onDisconnect: () -> Unit) {
+    val supply by vm.supply.collectAsStateWithLifecycle()
     LazyColumn(
         Modifier.fillMaxSize().padding(horizontal = 16.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -94,7 +95,8 @@ private fun ConnectedView(vm: MainViewModel, info: AdapterInfo, onDisconnect: ()
             SectionCard {
                 KV("Adapter", info.version)
                 info.stn?.let { KV("STN chip", it) }
-                KV("Battery", info.voltage)
+                val battery = vm.batteryText(info, supply)
+                KV("Battery", battery + if (battery != info.voltage && (supply?.lacking ?: 0.0) > 0) " (corrected; adapter ${info.voltage})" else "")
                 KV("Protocol", vm.diag.detectedProtocol() ?: "${info.protocol} (${info.protocolNumber})")
                 KV("ECU (0100)", if (info.vehicleResponds || vm.diag.detectedProtocol() != null) "responds" else "${info.vehicleReply} (ignition on?)")
                 KV("Link", info.transport)
@@ -311,9 +313,11 @@ private fun VehicleCard(vm: MainViewModel) {
 private fun WorkflowCard(vm: MainViewModel) {
     val auto by vm.connection.autoConnect.on.collectAsStateWithLifecycle()
     val scan by vm.diag.autoScan.on.collectAsStateWithLifecycle()
+    val withVin by vm.shareVin.on.collectAsStateWithLifecycle()
     SectionCard {
         SwitchRow("Connect when the app starts", auto) { vm.connection.autoConnect.set(it) }
         SwitchRow("Scan when connected", scan) { vm.diag.autoScan.set(it) }
+        SwitchRow("Share files and reports with the VIN", withVin) { vm.shareVin.set(it) }
         Row(Modifier.fillMaxWidth().heightIn(min = 40.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("Units", Modifier.weight(1f))
             Text(Units.current.says, style = MaterialTheme.typography.bodySmall, color = Palette.muted)

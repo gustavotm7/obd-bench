@@ -66,6 +66,8 @@ class AppControllers(private val g: AppGraph, app: Application) {
                 customPids.newConnection()
                 finder.newConnection()
                 if (BuildConfig.DEBUG) procedures.newConnection()
+                // The connection was lost during a recording: that goes first, and the car is the same.
+                if (g.wheels.isRunning) return@collect
                 if (diag.autoScan.on.value) diag.scan(automatic = true) else diag.meet()
             }
         }

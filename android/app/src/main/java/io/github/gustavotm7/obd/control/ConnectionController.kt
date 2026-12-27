@@ -10,13 +10,14 @@ import io.github.gustavotm7.obd.bt.FoundDevice
 import io.github.gustavotm7.obd.elm.SessionState
 import io.github.gustavotm7.obd.log.LogReader
 import io.github.gustavotm7.obd.support.CarRecord
-import io.github.gustavotm7.obd.log.RecordedFrame
+import io.github.gustavotm7.obd.log.RecordedDrive
 import io.github.gustavotm7.obd.log.Source
 import io.github.gustavotm7.obd.transport.BleTransport
 import io.github.gustavotm7.obd.transport.ClassicTransport
 import io.github.gustavotm7.obd.transport.DemoCar
 import io.github.gustavotm7.obd.transport.DemoTransport
 import io.github.gustavotm7.obd.transport.Transport
+import io.github.gustavotm7.obd.wheels.Setup
 import io.github.gustavotm7.obd.transport.WifiTransport
 import java.io.File
 import kotlinx.coroutines.Job
@@ -73,14 +74,26 @@ class ConnectionController(private val g: AppGraph, private val app: Application
         g.scanner.stopScan()
     }
 
+    /** The real adapter that was connected last in this run of the app. Null after a demo or a replay. */
+    @Volatile private var current: FoundDevice? = null
+
+    private fun transport(d: FoundDevice): Transport? = when (d.kind) {
+        FoundDevice.Kind.WIFI -> WifiTransport.parse(d.address)?.let { (host, port) -> WifiTransport(app, host, port) }
+        FoundDevice.Kind.BLE -> g.scanner.remoteDevice(d.address)?.let { BleTransport(app, it) }
+        else -> g.scanner.adapter?.let { a -> g.scanner.remoteDevice(d.address)?.let { ClassicTransport(a, it) } }
+    }
+
     fun connect(d: FoundDevice) {
-        val t: Transport = when (d.kind) {
-            FoundDevice.Kind.WIFI -> WifiTransport.parse(d.address)?.let { (host, port) -> WifiTransport(app, host, port) }
-            FoundDevice.Kind.BLE -> g.scanner.remoteDevice(d.address)?.let { BleTransport(app, it) }
-            else -> g.scanner.adapter?.let { a -> g.scanner.remoteDevice(d.address)?.let { ClassicTransport(a, it) } }
-        } ?: return
+        val t = transport(d) ?: return
         saveLast(LastDevice(d.address, d.name, d.kind))
-        open(t)
+        open(t, device = d)
+    }
+
+    /** One try to get back the adapter whose connection was lost. True: connected, null: there is none. */
+    suspend fun again(): Boolean? {
+        val t = current?.let(::transport) ?: return null
+        g.connect(t)
+        return g.session.state.value is SessionState.Ready
     }
 
     /** Connects to a Wi-Fi adapter at "host:port" (default 192.168.0.10:35000). False: not an address. */
@@ -119,10 +132,18 @@ class ConnectionController(private val g: AppGraph, private val app: Application
         g.scope.launch { g.session.disconnect() }
     }
 
-    private fun open(t: Transport, demo: DemoTransport? = null) {
+    private fun open(t: Transport, demo: DemoTransport? = null, device: FoundDevice? = null) {
         stopScan()
+        val same = device != null && device.address == current?.address
+        current = device
         this.demo = demo
         g.scope.launch {
+            if (!same && g.wheels.isRunning) {
+                // A recording may still wait for its adapter. It must not go on with another car.
+                g.wheels.stop()
+                g.session.disconnect()
+                g.wheels.join()
+            }
             if (demo == null) g.scanner.awaitQuiet()
             g.connect(t)
         }
@@ -154,10 +175,10 @@ class ConnectionController(private val g: AppGraph, private val app: Application
 
     /** Replays a recording bundled from /testdata. */
     fun replayBundled(asset: String, label: String) = replay {
-        label to frames(runCatching { app.assets.open(asset).use { it.readBytes().toString(Charsets.UTF_8) } }.getOrDefault(""))
+        drive(label, runCatching { app.assets.open(asset).use { it.readBytes().toString(Charsets.UTF_8) } }.getOrDefault(""))
     }
 
-    private fun replay(read: () -> Pair<String, List<RecordedFrame>>) {
+    private fun replay(read: () -> RecordedDrive) {
         stopScan()
         g.scope.launch {
             val (name, raw) = read()
@@ -173,23 +194,23 @@ class ConnectionController(private val g: AppGraph, private val app: Application
     }
 
     private val frameId get() = g.profile.wheels?.canId ?: "4B1"
-    private fun frames(text: String) = LogReader.readFrames(text, frameId)
+    private fun drive(name: String, text: String) = RecordedDrive(name, LogReader.readFrames(text, frameId), g.profile.absRequestId?.let { LogReader.readClears(text, it) }.orEmpty(), Setup.read(text))
 
     private fun sessionText(f: File): String {
         g.logger.flush()
         return f.readText()
     }
 
-    fun readLog(f: File): Pair<String, List<RecordedFrame>> = f.name to frames(sessionText(f))
+    fun readLog(f: File): RecordedDrive = drive(f.name, sessionText(f))
 
     /** File name and wheel frames of a log picked in the system file picker. */
-    fun readLog(uri: Uri): Pair<String, List<RecordedFrame>> {
+    fun readLog(uri: Uri): RecordedDrive {
         val name = runCatching {
             app.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
                 if (it.moveToFirst()) it.getString(0) else null
             }
         }.getOrNull() ?: uri.lastPathSegment ?: "log"
-        return name to frames(readText(uri))
+        return drive(name, readText(uri))
     }
 
     // ---------------------------------------------------------------- last adapter

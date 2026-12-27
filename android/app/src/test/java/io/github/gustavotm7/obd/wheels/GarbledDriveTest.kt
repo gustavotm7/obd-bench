@@ -68,7 +68,7 @@ class GarbledDriveTest {
                 if (r.report.stalls.sum() > 0) wrong += "$who: stalls ${r.report.stalls.toList()}"
                 if (r.report.deviations > 0) wrong += "$who: ${r.report.deviations} deviations"
                 r.report.rlRrStraight?.let { if (it !in 0.99..1.01) wrong += "$who: RL/RR %.3f".format(it) }
-                if (r.report.maxKmh > (if (faults > 0) 130 else 90)) wrong += "$who: max ${r.report.maxKmh}"
+                if (r.report.maxKmh > (if (faults > 0) 132 else 90)) wrong += "$who: max ${r.report.maxKmh}"
             }
             of("highway", highway, 3)
             of("city", city, 0)
@@ -88,6 +88,7 @@ class GarbledDriveTest {
         val other = city.mapIndexed { n, f -> RecordedFrame(f.tMs, f.data.copyOf().also { it[7] = n * 17 and 0xFF }, f.raw) }
         val r = LogAnalysis.analyse(other, cfg, 2.0).report
         assertTrue("${r.frames}", r.frames > city.size - 100)
-        assertEquals("No faults seen", r.verdict().substringBefore('.'))
+        assertEquals(0, r.faults.size)
+        assertTrue(r.verdict(), r.verdict().startsWith("No fault this drive, but the RL ring has an uneven gap. Not fixed."))
     }
 }

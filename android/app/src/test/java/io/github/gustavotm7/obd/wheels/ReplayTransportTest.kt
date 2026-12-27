@@ -17,13 +17,11 @@ import java.nio.file.Files
 
 class ReplayTransportTest {
     @Test fun replayedLatchReachesTheLiveMonitor() = runBlocking {
-        // 9 s at 100 km/h, RL frozen from 4 s on, recorded at 47 frames/s.
+        // 9 s at 100 km/h, RL marked invalid from 4 s on.
         val sim = Sim()
-        var frozen: Double? = null
-        val frames = (0 until 9 * 47).map { k ->
-            if (k == 4 * 47) frozen = sim.hold(RL)
-            val (t, n) = sim.frame(kmh4(100.0), periodMs = if (k % 47 == 0) 22 else 21)
-            frozen?.let { sim.set(RL, it); n[RL] = it.toLong().toInt() and 0xFF }
+        val frames = (0 until 9 * 50).map { k ->
+            val (t, n) = sim.frame(kmh4(100.0))
+            if (k >= 4 * 50) n[RL] = 0xFF
             val data = n.toList() + listOf(0, 0, 0, k and 0xFF)
             RecordedFrame(t, data.toIntArray(), data.joinToString(" ") { "%02X".format(it) })
         }
@@ -39,7 +37,7 @@ class ReplayTransportTest {
         val r = mon.state.value.report!!
         assertEquals(r.toText(), 1, r.faults.size)
         assertEquals(RL, r.faults[0].wheel)
-        assertEquals(100.0, r.faults[0].speedKmh!!, 8.0) // arrival-time jitter in a coroutine test
+        assertEquals(100.0, r.faults[0].speedKmh!!, 1.0)
         assertTrue(r.toText(), r.frames > 250)
         session.disconnect()
     }

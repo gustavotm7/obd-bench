@@ -69,6 +69,9 @@ class SessionLogger(dir: File, vehicleId: String, now: Date = Date()) {
         io.execute { runCatching { writer.write(line); writer.newLine() } }
     }
 
+    /** Adds rows that are formatted already. */
+    fun add(lines: List<String>) = lines.forEach { l -> rows.incrementAndGet(); io.execute { runCatching { writer.write(l); writer.newLine() } } }
+
     private fun open(f: File) = f.bufferedWriter().apply { write(HEADER); newLine(); flush() }
 
     /**

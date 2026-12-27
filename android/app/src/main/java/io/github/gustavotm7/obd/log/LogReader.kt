@@ -1,10 +1,16 @@
 package io.github.gustavotm7.obd.log
 
-/** One recorded wheel frame: time in ms (from the log), data bytes and their hex text. */
-
 import io.github.gustavotm7.obd.track.Fix
+import io.github.gustavotm7.obd.wheels.Setup
 
-class RecordedFrame(val tMs: Long, val data: IntArray, val raw: String)
+/**
+ * One recorded wheel frame: time in ms (from the log), data bytes and their hex text. [startsWindow]: the first
+ * one after the adapter was told to listen again, where the log shows it.
+ */
+class RecordedFrame(val tMs: Long, val data: IntArray, val raw: String, val startsWindow: Boolean = false)
+
+/** A log with its wheel frames, the times when the ABS codes were cleared, and what was fitted. */
+data class RecordedDrive(val name: String, val frames: List<RecordedFrame>, val clears: List<Long>, val setup: Setup = Setup())
 
 /**
  * Reads CAN frames for one ID from a recorded log, in any of these forms:
@@ -19,7 +25,7 @@ object LogReader {
     private val HEXBYTES = Regex("^(?:[0-9A-Fa-f]{2}\\s*){1,8}$")
     private val FRAME_LINE = Regex("^([0-9A-Fa-f]{3})\\s+((?:[0-9A-Fa-f]{2}\\s*){1,8})$")
 
-    fun readFrames(text: String, id: String = "4B1", assumedPeriodMs: Long = 21): List<RecordedFrame> {
+    fun readFrames(text: String, id: String = "4B1", assumedPeriodMs: Long = 20): List<RecordedFrame> {
         val lines = text.lineSequence().map { it.trimEnd('\r') }.filter { it.isNotBlank() }.toList()
         if (lines.isEmpty()) return emptyList()
         val header = lines.first()
@@ -34,22 +40,28 @@ object LogReader {
         val iRaw = header.indexOf("raw_hex")
         if (iT < 0 || iId < 0 || iRaw < 0) return emptyList()
         // Only the web tool writes several rows per frame (one per wheel, named in "name").
-        val merge = header.contains("name")
+        val iName = header.indexOf("name")
         val out = ArrayList<RecordedFrame>()
         var lastRaw: String? = null
         var lastT = Long.MIN_VALUE
+        var starts = true
         for (l in lines.drop(1)) {
             val f = splitCsv(l)
             if (f.size <= maxOf(iT, iSrc, iId, iRaw)) continue
-            if (iSrc >= 0 && !f[iSrc].equals("CAN", true)) continue
+            if (iSrc >= 0 && !f[iSrc].equals("CAN", true)) {
+                // The app logs each command, and the end of each time that it listened (ATMA).
+                if (f[iSrc] == Source.ELM) starts = true
+                continue
+            }
             if (!f[iId].equals(id, true)) continue
             val raw = f[iRaw].trim().uppercase()
             if (!HEXBYTES.matches(raw)) continue
             val t = f[iT].trim().toLongOrNull() ?: continue
-            // The web tool writes several rows for each frame; the counter byte 8 changes every
-            // frame, so equal hex within a few ms is the same frame.
-            if (merge && raw == lastRaw && t - lastT <= 5) continue
-            out += RecordedFrame(t, bytes(raw), normalise(raw))
+            // The same hex within a few ms is then the same frame. This app's own rows are one per frame, also
+            // when several equal ones arrive together because the car stands.
+            if (iName >= 0 && f[iName] != "frame" && raw == lastRaw && t - lastT <= 5) continue
+            out += RecordedFrame(t, bytes(raw), normalise(raw), starts && iSrc >= 0)
+            starts = false
             lastRaw = raw
             lastT = t
         }
@@ -101,9 +113,13 @@ object LogReader {
                 val gap = x.tMs - f[i - 1].tMs
                 if (gap > 2000) shift += gap - 2000
             }
-            RecordedFrame(x.tMs - shift, x.data, x.raw)
+            RecordedFrame(x.tMs - shift, x.data, x.raw, x.startsWindow)
         }
     }
+
+    /** When this app cleared the codes of module [req], from its own session CSV. */
+    fun readClears(text: String, req: String): List<Long> = text.lineSequence().filter { ",${Source.DIAG},$req," in it && "_clear," in it }
+        .map(::splitCsv).filter { it.size > 5 && it[3].endsWith("_clear") && it[5].startsWith("Codes cleared") }.mapNotNull { it[0].toLongOrNull() }.toList()
 
     /** GPS fixes from a session CSV (rows with source GPS, name fix), in time order. */
     fun readGps(text: String): List<Fix> {

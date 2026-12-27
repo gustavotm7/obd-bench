@@ -3,6 +3,7 @@ package io.github.gustavotm7.obd.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -66,7 +67,7 @@ fun sevLabel(s: Severity) = when (s) {
 
 /** One guided test on one page: what to do now with the live value, the steps below it, then the result. */
 @Composable
-fun WorkflowScreen(wf: Workflow, tool: Tool, onClose: () -> Unit, onRestart: () -> Unit) {
+fun WorkflowScreen(wf: Workflow, tool: Tool, onClose: () -> Unit, onRestart: () -> Unit, above: @Composable () -> Unit = {}) {
     val st by wf.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
     KeepScreenOn(!st.done)
@@ -75,9 +76,10 @@ fun WorkflowScreen(wf: Workflow, tool: Tool, onClose: () -> Unit, onRestart: () 
         val findings = st.findings
         val step = st.step
         Column(
-            Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp),
+            Modifier.weight(1f).imePadding().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
+            if (!st.done) above()
             when {
                 st.error != null -> SectionCard {
                     Text("Stopped", color = Palette.bad, style = MaterialTheme.typography.titleMedium)

@@ -9,7 +9,7 @@ import java.io.File
 
 /**
  * Phase 1 acceptance: the real logs in /testdata (recorded on the car with the web tool) must give
- * the results in testdata/README.md, which come from testdata/analyze_4b1.py.
+ * the results in testdata/README.md. See [Dec22Test] for the logs of this app.
  */
 class FixtureAcceptanceTest {
     private fun fixture(name: String): File {
@@ -44,25 +44,22 @@ class FixtureAcceptanceTest {
         println(summary(r))
         res.events.forEach { println("EVENT ${it.type} ${it.message}") }
 
-        // 3 RL fault onsets at about 100, 120 and 105 km/h, nothing on the other wheels.
+        // 3 RL fault onsets, nothing on the other wheels.
         assertEquals(summary(r), 3, r.faults.size)
         assertTrue(r.faults.all { it.wheel == RL })
         val speeds = r.faults.map { it.speedKmh!! }
-        listOf(100.0, 120.0, 105.0).zip(speeds).forEach { (want, got) -> assertEquals(summary(r), want, got, 5.0) }
+        // Pulses per frame × 50: 26, 30 and 26.5 of them just before, on every wheel (testdata/README.md).
+        listOf(100.7, 116.0, 102.8).zip(speeds).forEach { (want, got) -> assertEquals(summary(r), want, got, 1.0) }
         // RL matched RR right up to each fault.
         r.faults.forEach { assertEquals(1.0, it.ratioBefore!!, 0.02) }
         // About 29 s latched in total, reported as latched, not as dropouts or stalls.
         assertEquals(summary(r), 29.0, r.latchedS[RL], 2.0)
         assertEquals(0, r.stalls.sum())
         assertEquals(0, r.deviations)
-        // Healthy running between the faults: about 0.999. (analyze_4b1.py prints 0.998 because it
-        // counts the latch jumps to FF as pulses and keeps a half-frozen window; without those,
-        // its own method gives 0.9996. See testdata/APP_RESULTS.md.)
-        assertEquals(summary(r), 0.999, r.rlRrStraight!!, 0.002)
+        assertEquals(summary(r), 1.0, r.rlRrStraight!!, 0.001)
         assertEquals(summary(r), 0.999, r.flFrStraight!!, 0.0015)
-        // The script says 126, from short windows: frames arrive unevenly over Bluetooth. The car sends one every
-        // 20 ms, and counting frames instead of trusting their arrival gives 117 to 119.
-        assertEquals(118.0, r.maxKmh, 2.0)
+        // By the arrival times it would be 126: they are uneven over Bluetooth.
+        assertEquals(117.1, r.maxKmh, 1.0)
         assertEquals(3, res.events.count { it.type == EventType.FAULT_ONSET })
     }
 

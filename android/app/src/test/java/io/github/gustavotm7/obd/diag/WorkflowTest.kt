@@ -30,7 +30,7 @@ class WorkflowTest {
         val modules = scanner.scan(Vehicles.GenesisBK2.busIds)
         val esc = modules.single { it.req == "7D1" }
         assertEquals(listOf("C1513"), esc.codes!!.codes.map { it.code })
-        assertEquals(listOf("Active"), esc.codes.codes.single().chips)
+        assertEquals("the byte as it is", listOf("Status ${esc.codes.codes.single().statusHex}"), esc.codes.codes.single().chips)
         assertEquals("Brake light switch", esc.codes.codes.single().description)
         val codes = obd.codes()
         assertEquals(listOf("P0301"), codes.stored.map { it.code })

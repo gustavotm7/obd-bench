@@ -154,6 +154,67 @@ app/src/main/java/io/github/gustavotm7/obd/
 
 ## Changelog
 
+### Wheel speeds and faults, put right with the logs of 22 December
+
+Two more real drives with the rear left fault (`testdata/README.md`), and what they changed:
+
+- **Speed by the car's clock.** Frames arrive in bursts, up to a second late; the old speeds went up to 358 km/h. The car
+  sends one every 20 ms, so speed is now pulses per frame × 50. Missing frames follow from the pulses, and after each
+  listening window from the clock. Gaps up to 2.5 s are bridged with the speeds before and after.
+- **FF is "invalid", not a frozen counter.** The ABS module sets it on a fault, until the code is cleared. A healthy counter
+  runs from 0 to 254 and never shows it, so FF in three frames in a row is a fault, at any speed. The step to FF is no
+  pulses. FF from the first frame on is shown as "already latched at the start" and is no new fault.
+- **Each fault with its way since the clear:** time, distance, wheel turns, speed. If at least three come after a similar number of
+  turns while the time differs, the report points to a part that turns with the wheel.
+- **One wheel turn: is the tone ring whole?** Each wheel's signal, laid over one turn tooth by tooth: one sharp step is a gap too
+  wide, as in a cracked ring; a smooth wave is a ring or hub off centre; flat is healthy. It shows in any normal drive, without
+  a fault: 200 m above 30 km/h for a bad ring, 600 m for a healthy one. On the Genesis RL has a step of 0.7 to 1.0 pulses in
+  every drive, all other wheels at most 0.2. In the drive report (with a picture), in analysed logs, and live in the C1207 test.
+- **Tyres by the car's own speed:** Calibrate → Read the car's speed, at three steady speeds; from fewer it is "provisional".
+- **Fault and ring are two results.** A drive without a fault does not make a bad ring a good one: "No fault this drive, but the
+  RL ring has an uneven gap. Not fixed." There is no "OK" with a bad ring. A drive with too little above 95 km/h says that it is
+  too short to judge the fault. The step is about the spacing of the teeth: neither sensor, spacer nor air gap is blamed for it.
+  Roughly how wide the gap is comes from the tooth spacing in the car's profile (± 0.5 mm).
+- **Setup note:** sensor, spacer, measured air gap, axle and ring, free text; on the wheel speeds page and in the C1207 test. It goes into the
+  log (`SYS,,setup_…`) and into the next ones until it is changed; for an older log it can be noted under Logs → Analyse. It stands first
+  when two logs are compared. The app recommends no spacer: it asks for the measured air gap.
+- **After the phone has slept** the frames of long ago arrive all at once. What is missing in between counts as not recorded.
+- **Before and after a repair:** Logs → Analyse → Compare with another log. The tone ring comes first: a town drive is enough
+  to see whether the new one is good. C1207 still needs the highway.
+- **Long breaks are left out:** minutes without frames are not in the averages, and the way in them is not guessed ("at least").
+- **The VIN stays out of what you share:** logs, texts, reports and the PDF, and the Bluetooth address too. A switch (connection
+  page, and on the report) puts the VIN in.
+- **C1207 test:** the tone ring comes first in the inspection, and in what to do when the fault comes back: every tooth through the
+  sensor hole, then bearing play, connector and wiring, the ABS module last. "Fixed" needs all of it: codes cleared before and
+  none after, RL/RR 0.99 to 1.01 on straights, 20 km above 95 km/h. A fault counts at any speed. Short recordings are
+  given in seconds.
+- **KWP status bytes are shown as they are** ("Status F8"), with the standard's reading on the code's page. Their meaning on this
+  car is not confirmed.
+- The demo car's wheels do the same as the real ones, crack included.
+
+### What the first test in the car since build 38 showed
+
+Build 62 on the Genesis Coupe, 2026-12-26: it connected in 3 seconds, knew the car, and read the codes of
+the engine, the ABS and 7D2 (probably the airbag). Its log also showed three faults of the app:
+
+- **A recording goes on when the adapter stumbles.** After 59 seconds the Veepeak answered one `ATMA` with "?",
+  and the wheel monitor ended, unnoticed. Now it asks again at once, sets the adapter up again if that does not
+  help, and connects again if the link is lost (for up to 5 minutes; no scan gets in between). What was not
+  recorded is in the report ("Not recorded"). If a recording does end by itself, the report says why, and with the
+  screen off a notification does.
+- **The wheel sensor test counts only what was recorded.** It used to go on after the monitor had stopped, and
+  counted kilometres at the last speed it had seen: after 20 of them it would have called the sensor fixed. It also
+  looks at the ABS after the drive: a C1206 or C1207 that is back counts as a fault, even if the recording did not
+  catch the moment, and codes that could not be read are not "none". The test now goes on with the screen off.
+- **Battery voltage:** the adapter showed 11.2 V where the engine computer measured 11.93 V. A computer cannot see
+  more than the battery has, so the app adds what the adapter lacks (compared three times, after connecting and in
+  each part of the battery test). The other way round it only reports the difference: that can also be a bad
+  connection at the computer.
+- **Climate unit (7B3):** it answers every identification request with one and the same text, without saying which
+  one it answers. That text was shown as part number, versions and VIN. Now it is a part number, once. A VIN is
+  shown only if it is one. And it sends a request for codes back unchanged: the app says so, and does not ask twice.
+- Names for the airbag codes B1101 and B1102 (supply voltage too high, too low).
+
 ### The release build runs on a real Android
 
 Nothing in the app has changed here.
@@ -645,7 +706,7 @@ Includes the results of real-car testing (`docs/obd_app_plan.md` has the updated
   character, restarted automatically after BUFFER FULL / STOPPED. Other commands (terminal, ABS
   codes) can run between windows; the monitor redoes its filter setup afterwards. On stop, the
   adapter is re-initialised so the filter is cleared.
-- **Faults, built around the ABS latch seen on the car:**
+- **Faults, built around the ABS latch seen on the car** (corrected on 2026-12-26: it is no freeze, the counter goes to FF; see the top):
   - a wheel counter that stops while the others move is a *freeze episode*;
   - back within 0.5 s → **stall** (if the others advanced ≥ 3 in a frame);
   - still frozen at 0.5 s with the others above 5 km/h → **one fault onset**, logged once with

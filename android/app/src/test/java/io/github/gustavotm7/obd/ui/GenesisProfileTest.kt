@@ -1,5 +1,11 @@
 package io.github.gustavotm7.obd.ui
 
+import io.github.gustavotm7.obd.wheels.Setup
+import io.github.gustavotm7.obd.report.InspectionReport
+import io.github.gustavotm7.obd.transport.DemoCar
+import io.github.gustavotm7.obd.wheels.Recorded
+import java.io.File
+import org.robolectric.Shadows.shadowOf
 import android.content.Context
 import io.github.gustavotm7.obd.ObdApp
 import io.github.gustavotm7.obd.vehicles.Vehicles
@@ -50,6 +56,73 @@ class GenesisProfileTest : ScreenRig() {
         rule.waitForIdle()
         shows("C1513")
         assertEquals(listOf("7D1"), vm.diag.scan.value.modules.map { it.req })
+    }
+
+    /** Before and after a repair, from two logs on the phone; and what is shared does not hold the VIN. */
+    @Test fun compareTwoLogsAndShareWithoutTheVin() {
+        connected()
+        val city = File(vm.logDir, "OBD_GenesisBK2_20261218_170000.csv").apply { writeText(Recorded.text("genesis_4b1_city_clean.csv")) }
+        val night = File(vm.logDir, "OBD_GenesisBK2_20261222_232630.csv").apply { writeText(Recorded.text("genesis_20261222_232630.csv.gz")) }
+        tap("Logs")
+        vm.logAnalysis.analyse(night)
+        rule.waitUntil(30_000) { vm.logAnalysis.state.value.let { !it.busy && it.last != null } }
+        rule.waitForIdle()
+        tap("Compare with another log")
+        shot("w-analysed")
+        vm.logAnalysis.analyse(city)
+        rule.waitUntil(30_000) { vm.logAnalysis.state.value.comparison != null }
+        rule.waitForIdle()
+        tap("Share comparison")
+        // What was fitted, noted later: it is written into that log, and stands first in the comparison.
+        shows("Setup: sensor, spacer, air gap, ring?")
+        rule.runOnUiThread { vm.logAnalysis.noteSetup(vm.logAnalysis.state.value.last!!, Setup("old", 0.0)) }
+        rule.waitForIdle()
+        shows("sensor: old · no spacer · air gap not measured")
+        rule.waitUntil(10_000) { Setup.read(city.readText()) == Setup("old", 0.0) }
+        assertEquals("none" to "1.6 mm", vm.logAnalysis.state.value.comparison!!.rows.first { it.what == "Spacer" }.let { it.before to it.after })
+        assertTrue("not that of the next drives", vm.setup.value.isEmpty)
+        tap("Share comparison")
+        shot("w-compared")
+        shows("6 RL fault(s) in the later drive, 0 in the earlier one.")
+        shows("The RL ring has an uneven gap")
+        shows("already latched")
+
+        val vin = DemoCar.GENESIS.vin
+        val shared = File(rule.activity.cacheDir, "shared")
+        vm.logger.flush()
+        assertTrue("the log on the phone keeps it", vin in vm.logger.file.readText())
+        rule.runOnUiThread { shareLog(rule.activity, vm.logger.file) }
+        rule.waitUntil(20_000) { shared.listFiles().orEmpty().any { it.length() > 0 } && shadowOf(rule.activity).peekNextStartedActivity() != null }
+        val copy = File(shared, vm.logger.file.name).readText()
+        assertTrue("VIN_REMOVED" in copy && vin !in copy && vin.map { "%02X".format(it.code) }.takeLast(7).joinToString(" ") !in copy)
+
+        tap("Car")
+        tap("Report")
+        rule.waitUntil(60_000) { vm.reports.state.value.let { it.busy == null && it.extra != null } }
+        shows("Shared without the VIN")
+        shot("w-report")
+        assertFalse(vin in InspectionReport.text(vm.reports.report()))
+        tap("Shared without the VIN · put it in")
+        assertTrue(vin in InspectionReport.text(vm.reports.report()))
+        tap("Shared with the VIN · leave it out")
+        listOf(city, night).forEach { it.delete() }
+    }
+
+    /** The tyres by the car's own speed, on the page and in small steps. */
+    @Test fun calibrateByTheCarsOwnSpeed() {
+        vm.connection.connectDemo()
+        rule.waitUntil(60_000) { idle() }
+        tap("Tools")
+        tap("Wheel speeds")
+        rule.waitUntil(20_000) { vm.wheels.state.value.speeds != null }
+        tap("Calibrate")
+        tap("Read the car's speed")
+        rule.waitUntil(20_000) { vm.wheels.state.value.carKmh != null }
+        rule.waitForIdle()
+        shot("w-calibrate")
+        shows("Car ")
+        tap("Stop reading")
+        assertFalse(vm.wheels.state.value.calibrating)
     }
 
     /** Wheel speeds run while their page is open, and end with it: running on unseen, they would slow down everything else. */

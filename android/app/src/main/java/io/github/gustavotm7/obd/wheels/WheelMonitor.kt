@@ -2,18 +2,26 @@ package io.github.gustavotm7.obd.wheels
 
 import io.github.gustavotm7.obd.can.CanMonitor
 import io.github.gustavotm7.obd.elm.ElmSession
+import io.github.gustavotm7.obd.elm.LinkLostException
+import io.github.gustavotm7.obd.elm.NotConnectedException
 import io.github.gustavotm7.obd.elm.SessionState
 import io.github.gustavotm7.obd.log.SessionLogger
 import io.github.gustavotm7.obd.log.Source
+import io.github.gustavotm7.obd.util.text
 import io.github.gustavotm7.obd.vehicles.VehicleProfile
 import io.github.gustavotm7.obd.vehicles.WheelConfig
+import java.io.IOException
 import java.util.Locale
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 /** One point of the 30 s chart. */
 class HistPoint(val tMs: Long, val kmh: DoubleArray)
@@ -22,6 +30,7 @@ data class WheelState(
     val running: Boolean = false,
     val stopping: Boolean = false,
     val status: String = "Stopped",
+    /** Null while no frames come in: an old speed is not the car's. */
     val speeds: DoubleArray? = null,
     /** Wheel counter frozen by the ABS module after a fault. */
     val latched: BooleanArray = BooleanArray(4),
@@ -42,11 +51,20 @@ data class WheelState(
     val error: String? = null,
     /** Set on a fault onset until the user reads or clears the codes. */
     val promptAbs: WheelEvent? = null,
+    /** The car's own speed is read in between, to calibrate the tyres. */
+    val calibrating: Boolean = false,
+    /** The last speed that the car told, and what all of them say about the tyres. */
+    val carKmh: Double? = null,
+    val calibration: ObdCalibration.Estimate? = null,
 )
 
 /**
  * Runs the wheel speed monitor: ATMA windows on the profile's wheel ID, speeds, fault events,
  * the drive report, and logging. One instance per app; survives screen changes.
+ *
+ * A run goes on until [stop]. If the adapter refuses a command, starts again or loses the connection,
+ * the run tries again: on the road nobody can look after it. Only if that does not help, it ends by
+ * itself, and says so ([WheelState.error], [DriveReport.endedBy]).
  */
 class WheelMonitor(
     private val scope: CoroutineScope,
@@ -59,12 +77,18 @@ class WheelMonitor(
     private val windowMs: Long = 1500,
     /** Commands that put the adapter back to normal. */
     private val restore: () -> List<String> = { profile.initCommands },
+    /** Connects to the same adapter once more. True: connected, false: not yet, null: there is nothing to connect to. */
+    private val reconnect: suspend () -> Boolean? = { null },
+    /** The car's own speed (PID 0D), or null. */
+    private val carSpeed: suspend () -> Double? = { null },
+    /** A run has begun, for what must go on with the screen off. */
+    private val onStart: () -> Unit = {},
 ) {
     /** False for vehicles without a wheel-counter mapping; then nothing can be started. */
     val supported get() = profile.wheels != null
     private var cfg = config()
     private val canMonitor = CanMonitor(session, logger, monoClock)
-    private var calc = PulseSpeedCalculator(cfg.pulsesPerRev.toIntArray(), circumferenceM)
+    private var calc = PulseSpeedCalculator(cfg, circumferenceM)
 
     private val _state = MutableStateFlow(WheelState(circumferenceM = circumferenceM))
     val state: StateFlow<WheelState> = _state.asStateFlow()
@@ -78,7 +102,7 @@ class WheelMonitor(
     // Per-run state, touched only from the monitor coroutine (and [process] in tests).
     private var detector = FaultDetector()
     private var check = FrameCheck(cfg)
-    private var report = DriveReportBuilder(0, calc)
+    private var report = newReport(0)
     private val history = ArrayDeque<HistPoint>()
     private val events = ArrayDeque<WheelEvent>()
     private val onsets = IntArray(4)
@@ -91,7 +115,13 @@ class WheelMonitor(
     private var fpsStart = 0L
     private var fps = 0.0
     private var lastStep: SpeedStep? = null
+    private var shown: DoubleArray? = null
+    private var shownAt = 0L
     @Volatile private var lastClearMs = Long.MIN_VALUE
+    @Volatile private var calibrating = false
+    @Volatile private var carKmh: Double? = null
+    private val calibration = ObdCalibration()
+    private var asked: Pair<Double, Double>? = null // the car's speed, and the front wheels' just before
 
     val isRunning get() = job?.isActive == true
 
@@ -104,6 +134,7 @@ class WheelMonitor(
     /** Waits for a run that was told to stop; it ends with its current window. */
     suspend fun awaitStopped() { if (!keepRunning) join() }
 
+    private fun newReport(startWall: Long) = DriveReportBuilder(startWall, calc)
     private fun config() = profile.wheels ?: WheelConfig("000", listOf(0, 1, 2, 3), listOf(1, 1, 1, 1), 1, 2.0)
 
     /** Another car. A run on the last one ends first. */
@@ -112,7 +143,8 @@ class WheelMonitor(
         join()
         profile = p
         cfg = config()
-        calc = PulseSpeedCalculator(cfg.pulsesPerRev.toIntArray(), circumferenceM)
+        calc = PulseSpeedCalculator(cfg, circumferenceM)
+        calibration.clear() // other tyres
         resetRun(0)
         _state.value = WheelState(circumferenceM = circumferenceM)
     }
@@ -135,6 +167,25 @@ class WheelMonitor(
         _state.value = _state.value.copy(promptAbs = null)
     }
 
+    /** Reads the car's own speed between the windows, until switched off. The recording goes on. */
+    fun calibrate(on: Boolean) {
+        calibrating = on
+        carKmh = null
+        _state.update { it.copy(calibrating = on, carKmh = null) }
+    }
+
+    private fun front() = lastStep?.longSpeeds?.let { (it[FL] + it[FR]) / 2 }
+
+    /** After a window: was the speed steady since the car told its own? Then asks again. */
+    private suspend fun askTheCar() {
+        val now = front() ?: return
+        asked?.let { (car, before) -> calibration.add(car, before, now, calc.circumferenceM) }
+        asked = null
+        val car = try { carSpeed() } catch (e: LinkLostException) { throw e } catch (_: IOException) { null } ?: return
+        asked = car to now
+        carKmh = car
+    }
+
     fun start() {
         if (isRunning) return
         if (!supported) {
@@ -146,7 +197,10 @@ class WheelMonitor(
             return
         }
         keepRunning = true
+        // At once: whoever looks at the state now must not see the last run.
+        _state.value = WheelState(running = true, status = "Starting…", circumferenceM = calc.circumferenceM, calibration = calibration.estimate())
         job = scope.launch { run() }
+        onStart()
     }
 
     /** Stops after the current window (≤ 1.5 s) so the adapter is never left monitoring. */
@@ -161,9 +215,9 @@ class WheelMonitor(
         calc.reset()
         detector = FaultDetector().also { it.lastClearMs = lastClearMs }
         check = FrameCheck(cfg)
-        report = DriveReportBuilder(startWall, calc)
+        report = newReport(startWall)
         history.clear(); events.clear(); onsets.fill(0); stalls.fill(0); prompt = null
-        fpsFrames = 0; fpsStart = monoClock(); fps = 0.0; lastStep = null
+        fpsFrames = 0; fpsStart = monoClock(); fps = 0.0; lastStep = null; shown = null
     }
 
     private suspend fun run() {
@@ -171,37 +225,89 @@ class WheelMonitor(
         resetRun(start)
         canMonitor.invalidate()
         logger.log(Source.SYS, name = "wheel_monitor_start", id = cfg.canId, value = "%.4f".format(Locale.US, calc.circumferenceM), unit = "m")
-        _state.value = WheelState(running = true, status = "Starting…", circumferenceM = calc.circumferenceM)
 
         var error: String? = null
         session.holdFastLink(true)
         try {
+            var refused = 0
+            var heard = false
+            var setUp = false
             while (keepRunning) {
-                val r = canMonitor.window(cfg.canId, windowMs) { frame, t -> process(frame.data, frame.rawData, t, wallClock()) }
-                report.windows++
-                if (r.frames == 0 && r.otherLines.isEmpty()) {
-                    publish(force = true, status = "No ${cfg.canId} frames: is the ignition on?")
+                try {
+                    // After a restart the adapter does not know the car's protocol any more either.
+                    if (setUp) for (c in restore()) session.command(c)
+                    setUp = false
+                    calc.windowStarts()
+                    val r = canMonitor.window(cfg.canId, windowMs) { frame, t -> process(frame.data, frame.rawData, t, wallClock()) }
+                    report.windows++
+                    if (r.frames > 0) {
+                        refused = 0
+                        heard = true
+                        if (calibrating) askTheCar() else asked = null
+                    } else {
+                        nothing("No ${cfg.canId} frames: is the ignition on?")
+                        setUp = r.endedByAdapter
+                        if (r.endedByAdapter) delay(PAUSE_MS)
+                    }
+                } catch (e: IOException) {
+                    logger.log(Source.SYS, name = "wheel_monitor_trouble", rawHex = e.text)
+                    canMonitor.invalidate()
+                    if (e is LinkLostException || e is NotConnectedException) {
+                        if (!comeBack()) throw e
+                    } else {
+                        // An adapter that never listened will not start to; one that did just needs a moment.
+                        if (++refused >= if (heard) MAX_REFUSED else 3) throw e
+                        nothing("The adapter does not listen, trying again…")
+                        setUp = true
+                        delay(PAUSE_MS)
+                    }
                 }
             }
         } catch (e: Exception) {
-            error = e.message ?: e.javaClass.simpleName
+            error = e.text
             logger.log(Source.SYS, name = "wheel_monitor_error", rawHex = error)
         } finally {
             session.holdFastLink(false)
         }
 
+        calibrating = false
         // Clear the ATCRA filter and CAF0 so the terminal and OBD work normally again.
         if (session.state.value is SessionState.Ready) {
             runCatching { for (c in restore()) session.command(c) }
         }
-        val final = report.build()
+        // Told to stop meanwhile: then nothing is missing.
+        if (!keepRunning) error = null
+        val final = report.build().copy(endedBy = error)
         logReport(final)
         if (check.damaged > 0) logger.log(Source.SYS, name = "damaged_frames", id = cfg.canId, value = check.damaged.toString())
         logger.log(Source.SYS, name = "wheel_monitor_stop", rawHex = error ?: "")
         _state.value = _state.value.copy(
-            running = false, stopping = false, report = final, error = error,
+            running = false, stopping = false, report = final, error = error, speeds = null, calibrating = false,
             status = if (error != null) "Stopped: $error" else "Stopped",
         )
+    }
+
+    /** No frames at the moment, for the reason in [status]. */
+    private fun nothing(status: String) {
+        lastStep = null
+        shown = null
+        publish(force = true, status = status)
+    }
+
+    /** The connection is gone. Waits until it is back; false if the user ended it, or it stays away. */
+    private suspend fun comeBack(): Boolean {
+        withTimeoutOrNull(2_000) { session.state.first { it !is SessionState.Ready } }
+        val end = monoClock() + AWAY_MS
+        while (keepRunning && monoClock() < end) {
+            nothing("Connection lost, connecting again…")
+            when (session.state.value) {
+                is SessionState.Ready -> return true
+                is SessionState.Connecting, is SessionState.Initialising -> delay(PAUSE_MS)
+                SessionState.Disconnected -> return false
+                is SessionState.Failed -> if (!(reconnect() ?: return false)) delay(5 * PAUSE_MS)
+            }
+        }
+        return false
     }
 
     /** Handles one wheel frame. [t] is monotonic ms. Public so recorded logs can be replayed. */
@@ -219,6 +325,9 @@ class WheelMonitor(
             fpsFrames = 0
             fpsStart = t
         }
+
+        // After a break the calculation begins anew. That is no reason to blink.
+        if (step.speeds != null) { shown = step.speeds; shownAt = t } else if (t - shownAt > 1000) shown = null
 
         step.speeds?.let { sp ->
             if (t - lastSpeedLog >= 500) {
@@ -260,6 +369,7 @@ class WheelMonitor(
                 }
                 onFault?.invoke(e)
             }
+            EventType.LATCHED_AT_START -> prompt = e
             EventType.STALL -> stalls[e.wheel]++
             EventType.RESUMED, EventType.DEVIATION -> Unit
         }
@@ -282,7 +392,7 @@ class WheelMonitor(
             running = true,
             status = status ?: ("Monitoring ${cfg.canId} · %.0f frames/s".format(Locale.US, fps) +
                 if (latched.any { it }) " · ${WHEELS.filterIndexed { i, _ -> latched[i] }.joinToString("/")} latched by ABS" else ""),
-            speeds = s?.speeds?.copyOf(),
+            speeds = shown?.copyOf(),
             latched = latched,
             deviating = detector.deviating,
             framesPerS = fps,
@@ -296,11 +406,24 @@ class WheelMonitor(
             frontKmh2s = ls?.let { (it[FL] + it[FR]) / 2 },
             error = null,
             promptAbs = prompt,
+            calibrating = calibrating,
+            carKmh = carKmh,
+            calibration = calibration.estimate(),
         )
     }
 
     private fun logReport(r: DriveReport) {
         for ((k, v) in r.lines()) logger.log(Source.REPORT, id = cfg.canId, name = k.trim(), value = v)
         logger.log(Source.REPORT, id = cfg.canId, name = "Verdict", value = r.verdict())
+    }
+
+    private companion object {
+        const val PAUSE_MS = 500L
+
+        /** Windows in a row that the adapter refused, before a run that had frames ends: at least 10 s. */
+        const val MAX_REFUSED = 20
+
+        /** How long a lost connection is waited for. */
+        const val AWAY_MS = 5 * 60_000L
     }
 }

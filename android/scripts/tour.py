@@ -43,8 +43,8 @@ def crashes():
     return log if APP in log else ""
 
 
-def nodes():
-    """What the screen says, with the middle of each text. Also what a screen reader would read."""
+def dump():
+    """Everything on the screen: (node, x, y) with the middle of each."""
     for _ in range(4):
         sh("uiautomator dump /sdcard/tour.xml > /dev/null 2>&1")
         xml = sh("cat /sdcard/tour.xml; rm -f /sdcard/tour.xml")
@@ -52,12 +52,16 @@ def nodes():
             out = []
             for n in ET.fromstring(xml[xml.index("<hierarchy"):]).iter("node"):
                 x1, y1, x2, y2 = map(int, re.findall(r"\d+", n.get("bounds")))
-                for t in {n.get("text"), n.get("content-desc")} - {"", None}:
-                    if x2 > x1 and y2 > y1:
-                        out.append((t, (x1 + x2) // 2, (y1 + y2) // 2, n.get("package")))
+                if x2 > x1 and y2 > y1:
+                    out.append((n, (x1 + x2) // 2, (y1 + y2) // 2))
             return out
         time.sleep(1)
     return []
+
+
+def nodes():
+    """What the screen says, with the middle of each text. Also what a screen reader would read."""
+    return [(t, x, y, n.get("package")) for n, x, y in dump() for t in {n.get("text"), n.get("content-desc")} - {"", None}]
 
 
 def texts():
@@ -126,6 +130,16 @@ def press(at, name):
 def back():
     sh("input keyevent BACK")
     time.sleep(0.5 * SLOW)
+
+
+def write(label, text):
+    """Types into the input field with [label] (which stands in it while it is empty)."""
+    tap(label, exact=False, scroll=True)
+    time.sleep(1.5 * SLOW)  # the keyboard comes up, and the page makes room
+    sh(f"input text {text}")
+    time.sleep(0.5 * SLOW)
+    back()  # the keyboard
+    alive(text)
 
 
 def answer_android():
@@ -265,6 +279,16 @@ alive("leaving wheel speeds")
 step("logs, connection page, units")
 press(TAB["Logs"], "Logs")
 see("OBD_", 30)
+# The drive just recorded, and what was fitted: with a real keyboard, which must not cover what is needed.
+tap("Analyse")
+time.sleep(6 * SLOW)
+tap("Note", scroll=True)
+see("Setup at the rear left")
+write("Spacer, in", "1.6")
+write("Sensor (new", "new")
+shot("7-setup")
+tap("Save setup", scroll=True)
+see("sensor: new · spacer 1.6 in")  # these phones are at home in the US
 tap("Demo", exact=False)
 tap("US", scroll=True)
 tap("Metric", scroll=True)
@@ -297,7 +321,12 @@ sh(f"am crash {APP}")
 time.sleep(4 * SLOW)
 if not crashes():
     fail("this tour would not notice a crash")
-sh("logcat -b crash -c")
+# Now and then the log is not cleared the first time.
+for _ in range(6):
+    sh("logcat -b crash -c")
+    if not crashes():
+        break
+    time.sleep(1)
 launch()
 time.sleep(2 * SLOW)
 answer_android()

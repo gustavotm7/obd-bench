@@ -69,7 +69,8 @@ by itself.
 - **Problem report:** what you wrote, the phone model, the adapter, and the last commands and replies; without your
   position and without the last 6 characters of the VIN.
 - **Car record:** the adapter and what the ECUs answered, also without those 6 characters.
-- **The PDF report and the log files** contain the whole VIN, and logs of a drive your position. They are meant for you.
+- **The PDF report and the log files** leave out the VIN and the adapter's Bluetooth address, unless you switch it on. Logs of a
+  drive in track mode contain your position. They are meant for you.
 - **Recalls online** (Car details) sends the VIN to the US road safety agency NHTSA, after asking you once.
 - **Reading the VIN with the camera** uses Google's text recognition. The picture stays on the phone, but Google
   collects technical data about the use of its software ([Google's terms](https://developers.google.com/ml-kit/terms)).

@@ -22,6 +22,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.github.gustavotm7.obd.diag.Dtc
 
 /** Small building blocks for dense, pro-style screens. */
 
@@ -69,7 +70,7 @@ fun Pill(text: String, color: Color = Palette.muted) {
     }
 }
 
-fun statusColor(chip: String) = when (chip) {
+fun statusColor(chip: String) = if (chip.startsWith(Dtc.RAW)) Palette.bad else when (chip) {
     "Active", "Lamp", "Stored", "Confirmed" -> Palette.bad
     "Pending" -> Palette.warn
     "Permanent" -> Palette.warn

@@ -5,6 +5,10 @@ import io.github.gustavotm7.obd.util.numberShown
 import io.github.gustavotm7.obd.util.rangeShown
 import io.github.gustavotm7.obd.util.shown
 import io.github.gustavotm7.obd.util.unitShown
+import io.github.gustavotm7.obd.wheels.DriveReport
+import io.github.gustavotm7.obd.wheels.FaultSummary
+import io.github.gustavotm7.obd.wheels.Setup
+import java.util.Locale
 import kotlin.math.abs
 
 /** Key on, engine off readings, averaged. Null = not supported or not read. */
@@ -174,22 +178,92 @@ object DriveCycleHints {
 internal val GAP_AND_BOLT: String
     get() = "air gap ${numberShown(0.5, "mm")}–${shown(1.5, "mm")}, bolt ${numberShown(6.9, "N·m", 1)}–${shown(10.8, "N·m", 1)}"
 
-/** Highway reproduction drive for a wheel speed sensor fault. */
+/** What was recorded of the rear left wheel on a drive that should bring the fault back, or show that it is gone. */
+class WheelDrive(
+    /** One per fault, at whatever speed. */
+    val faults: List<FaultSummary>,
+    val fastKm: Double,
+    val recordedS: Double,
+    val missedS: Double = 0.0,
+    val rlRr: Double? = null,
+    /** The drive says nothing about a fault that comes at speed ([DriveReport.tooShort]). */
+    val tooShort: String? = null,
+    /** Why the recording ended by itself. */
+    val endedBy: String? = null,
+    /** "The RL ring has an uneven gap", and what that means ([DriveReport.ringResult], [DriveReport.ringDetail]). */
+    val ringResult: String? = null,
+    val ringDetail: String = "",
+    val ringHealthy: Boolean = false,
+    /** The codes were cleared before the drive. */
+    val cleared: Boolean = false,
+    /** The ABS codes after the drive with their status; null when they could not be read. */
+    val codes: List<Pair<String, String>>? = null,
+    /** Ticked in the inspection. */
+    val problems: List<String> = emptyList(),
+    val setup: Setup = Setup(),
+)
+
+/**
+ * Drive for a wheel speed sensor fault (C1207 on the Genesis). Two results that say nothing about each other: did the
+ * fault come, and is the tone ring whole? With a bad ring nothing is fixed, however long it goes without a fault.
+ */
 object WheelDriveAnalysis {
-    fun evaluate(onsetSpeeds: List<Double>, kmAbove95: Double, minutesDriven: Double, mechanicalProblems: List<String>): List<Finding> {
+    /** What the Genesis' ABS stores about the rear left sensor: open or short circuit, and an implausible signal. */
+    private val SENSOR_CODES = setOf("C1206", "C1207")
+
+    private const val RING = "The ring is part of the rear axle on this car (47 teeth; rear left with manual gearbox: Hyundai 49600-2M400)."
+    private val AIR_GAP_MM = 0.5..1.5 // shop manual
+
+    /** Where to look when the ring's signal does not tell, most likely first. */
+    private fun where(s: Setup): String {
+        val gap = s.airGapMm
+        return when {
+            gap == null -> "Measure the air gap from sensor to ring and note it in the setup (shop manual: ${numberShown(0.5, "mm")}–${shown(1.5, "mm")}). "
+            gap !in AIR_GAP_MM -> "The air gap you measured, ${Setup.mm(gap)}, is outside the shop manual's ${numberShown(0.5, "mm")}–${shown(1.5, "mm")}: put that right first. "
+            else -> "The air gap you measured, ${Setup.mm(gap)}, is right: suspect the tone ring. "
+        } + "Look at every tooth through the sensor hole while the hub turns one full turn: a crack, packed rust, uneven spacing? Then bearing play, connector and wiring, and the ABS module last. $RING"
+    }
+
+    fun evaluate(d: WheelDrive): List<Finding> {
         val out = mutableListOf<Finding>()
-        val fast = shown(95.0, "km/h")
-        mechanicalProblems.forEach { out += Finding(Severity.WARN, "Inspection: $it") }
-        out += when {
-            onsetSpeeds.isNotEmpty() -> Finding(
-                Severity.BAD, "RL fault reproduced at ${onsetSpeeds.joinToString { numberShown(it, "km/h") }} ${unitShown("km/h")}",
-                "C1207 (range/performance) with the signal cutting out at speed points to the sensor/tone-ring gap or the sensor itself " +
-                    "($GAP_AND_BOLT), a cracked tone ring, or wheel-bearing play.",
-            )
-            kmAbove95 >= 20 -> Finding(Severity.OK, "No fault in ${shown(kmAbove95, "km", 1)} above $fast", "The faults so far appeared within that distance; this looks fixed.")
-            else -> Finding(Severity.WARN, "No fault, but only ${shown(kmAbove95, "km", 1)} above $fast", "Drive at least ${shown(20.0, "km", 1)} above $fast before calling it fixed.")
+        val fast = shown(DriveReport.FAST_KMH, "km/h")
+        val back = d.codes?.map { it.first }?.firstOrNull { d.cleared && it in SENSOR_CODES }
+        val ring = d.ringResult
+        d.problems.forEach { out += Finding(Severity.WARN, "Inspection: $it") }
+        // Time alone proves nothing: the faults came after a certain way, not after a certain time.
+        val open = listOfNotNull(
+            d.tooShort?.let { "$it (needs ${shown(DriveReport.NEEDED_KM, "km", 0)})" },
+            when {
+                d.rlRr == null -> "Not enough straight road to compare left and right"
+                d.rlRr !in 0.99..1.01 -> "Left / right is %.3f on straights (needs 0.99 to 1.01)".format(Locale.US, d.rlRr)
+                else -> null
+            },
+            when {
+                d.codes == null -> "The ABS codes could not be read"
+                !d.cleared -> "The codes were not cleared before"
+                else -> null
+            },
+        ).joinToString("") { "$it. " }.trim()
+        when {
+            d.faults.isNotEmpty() || back != null -> {
+                val came = d.faults.mapNotNull { it.since }.joinToString("") { "It came ${it.text()}. " }
+                val title = if (d.faults.isEmpty()) "The fault came back: $back is stored again" else
+                    "RL fault reproduced at ${d.faults.joinToString { f -> f.speedKmh?.let { numberShown(it, "km/h") } ?: "?" }} ${unitShown("km/h")}"
+                out += Finding(Severity.BAD, title, (if (d.faults.isEmpty()) "The recording did not see when. " else came) + if (ring == null) where(d.setup) else "The ring explains it, see below.")
+                if (ring != null) out += Finding(Severity.BAD, ring.replaceFirstChar(Char::uppercase), "${d.ringDetail} $RING")
+            }
+            ring != null -> out += Finding(Severity.BAD, "No fault this drive, but $ring. Not fixed.", listOf(d.ringDetail, RING, d.tooShort?.let { "$it." } ?: "").filter { it.isNotEmpty() }.joinToString(" "))
+            open.isNotEmpty() -> out += Finding(Severity.WARN, "No fault, but not proven fixed", open)
+            else -> out += Finding(Severity.OK, "No fault in ${shown(d.fastKm, "km", 1)} above $fast: this looks fixed", "No C1207 after the drive, and left / right is %.3f on straights.".format(Locale.US, d.rlRr ?: 0.0))
         }
-        out += Finding(Severity.INFO, "${f0(minutesDriven)} min recorded")
+        if (ring == null && d.ringHealthy) out += Finding(Severity.OK, "The RL ring is healthy", "Its teeth are evenly spaced over the whole turn. This says nothing about the air gap.")
+        if (d.endedBy != null) out += Finding(Severity.WARN, "The recording ended by itself", "${d.endedBy}. What came after it was not recorded.")
+        if (d.missedS >= 30) out += Finding(Severity.WARN, "${lasted(d.missedS)} in between not recorded", "The adapter, the connection or the phone was away for that long.")
+        d.codes?.filter { it.first != back || d.faults.isNotEmpty() }?.forEach { (code, status) -> out += Finding(Severity.WARN, "ABS code $code", status) }
+        out += Finding(Severity.INFO, "${lasted(d.recordedS)} recorded", if (d.setup.isEmpty) "" else "Setup: ${d.setup.text()}")
         return out.sorted()
     }
+
+    /** "45 s", "12 min". */
+    internal fun lasted(s: Double) = if (s < 120) "${f0(s)} s" else "${f0(s / 60)} min"
 }
