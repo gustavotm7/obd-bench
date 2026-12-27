@@ -54,6 +54,7 @@ class TurboPullWorkflow(private val obd: ObdService, private val profile: Vehicl
                 secondary = if (floored) "Finish" else null, ask = Ask.PULL,
             )
         }
+        keep(PullAnalysis.values(s.toList()))
         return PullAnalysis.evaluate(s.toList())
     }
 

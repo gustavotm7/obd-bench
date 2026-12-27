@@ -68,7 +68,9 @@ class CatalystWorkflow(private val obd: ObdService) :
             val pressed = if (presses > 0) pressing else emptyList()
             BankO2(bank, front?.wide == true, trace(steady, front?.pid), trace(steady, rear?.pid), trace(pressed, front?.pid), trace(pressed, rear?.pid), hasRear = rear != null)
         }
-        return CatalystAnalysis.evaluate(banks, own, when (loop) { null, 0 -> null; 2, 16 -> true; else -> false })
+        val closed = when (loop) { null, 0 -> null; 2, 16 -> true; else -> false }
+        if (closed != false) keep(CatalystAnalysis.values(banks))
+        return CatalystAnalysis.evaluate(banks, own, closed)
     }
 
     private companion object {

@@ -83,6 +83,8 @@ class WheelMonitor(
     private val carSpeed: suspend () -> Double? = { null },
     /** Rows for the log at the beginning of each run: what is fitted. */
     private val notes: () -> List<String> = { emptyList() },
+    /** A run has ended, with its report. */
+    private val onEnd: suspend (DriveReport) -> Unit = {},
     /** A run has begun, for what must go on with the screen off. */
     private val onStart: () -> Unit = {},
 ) {
@@ -284,6 +286,7 @@ class WheelMonitor(
         logReport(final)
         if (check.damaged > 0) logger.log(Source.SYS, name = "damaged_frames", id = cfg.canId, value = check.damaged.toString())
         logger.log(Source.SYS, name = "wheel_monitor_stop", rawHex = error ?: "")
+        onEnd(final)
         _state.value = _state.value.copy(
             running = false, stopping = false, report = final, error = error, speeds = null, calibrating = false,
             status = if (error != null) "Stopped: $error" else "Stopped",

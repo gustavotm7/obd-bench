@@ -52,6 +52,7 @@ fun ToolsScreen(vm: MainViewModel, onConnect: () -> Unit, onClosed: () -> Unit) 
         test != null -> WorkflowScreen(
             test.workflow, Tools.of(test.id), onClose = close, onRestart = { vm.workflows.start(test.id) },
             onShare = { shareResult(context, test.workflow.title, Tools.of(test.id).label, it, vm.logger.file, test.fromMs, test.toMs ?: System.currentTimeMillis()) },
+            compared = { test.run?.let { ComparedCard(vm, it) } },
         ) { if (test.id == WorkflowId.WHEEL_SENSOR) CurrentSetupRow(vm) }
         open != null -> Column(Modifier.fillMaxSize()) {
             val t = Tools.of(open)
@@ -74,6 +75,7 @@ private fun ToolPage(id: ToolId, vm: MainViewModel, onConnect: () -> Unit) = whe
     ToolId.CAPTURE -> CaptureScreen(vm, onConnect)
     ToolId.LINK -> LinkSpeedScreen(vm, onConnect)
     ToolId.TRACK -> TrackScreen(vm)
+    ToolId.HISTORY -> HistoryScreen(vm)
     ToolId.PROCEDURES -> if (BuildConfig.DEBUG) ProceduresScreen(vm, onConnect) else Unit
 }
 

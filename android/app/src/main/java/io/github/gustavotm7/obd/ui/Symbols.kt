@@ -179,6 +179,7 @@ object Symbols {
         "M21.7 17.8v2.6",
     )
     val procedure by symbol("M4.6 7.4h16M4.6 13.6h16M4.6 19.8h8.4M18.2 18.4v9.8l8.6-4.9z")
+    val history by symbol("M5 5v20.5a1.5 1.5 0 0 0 1.5 1.5H27M9.8 21l5-6.2 4.2 3.4 7-9.4M20.8 8.4l5.4.3.6 5.4")
     val road by symbol("M12.4 5L5.2 27M19.6 5l7.2 22M16 6.6v3M16 14v3.6M16 22.4v4.2")
 
     // Tabs and small ones

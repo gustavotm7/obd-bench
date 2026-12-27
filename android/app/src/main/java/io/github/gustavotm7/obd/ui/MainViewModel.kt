@@ -52,6 +52,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val logAnalysis = c.logAnalysis
     val reports = c.reports
     val records = c.records
+    val history = c.history
 
     private val support = (app as ObdApp).support
     private val _crash = MutableStateFlow(support.crash != null)

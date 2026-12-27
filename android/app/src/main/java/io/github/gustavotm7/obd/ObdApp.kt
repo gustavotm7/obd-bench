@@ -118,8 +118,10 @@ class AppGraph(app: Application) {
         reconnect = { controllers.connection.again() },
         carSpeed = { obd.readLive(listOf(0x0D))[0x0D]?.value },
         notes = { setup.value.let { if (it.isEmpty) emptyList() else it.rows(System.currentTimeMillis()) } },
+        onEnd = { controllers.history.ended(it) },
         // Not allowed from the background; then it runs as long as the app is open.
         onStart = {
+            controllers.history.recordingBegins()
             runCatching { WheelService.start(app) }.onFailure { logger.log(Source.SYS, name = "foreground_service_failed", rawHex = it.text) }
         },
     )

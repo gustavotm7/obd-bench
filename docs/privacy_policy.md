@@ -1,7 +1,7 @@
 # Privacy policy: OBD Bench
 
 > **Draft, not in force.** Before publishing: fill in the three places in [brackets], have it read by someone who knows
-> the law where you live, and remove this note. Everything below was checked against the app's code on 2026-12-24.
+> the law where you live, and remove this note. Everything below was checked against the app's code on 2026-12-27.
 
 **Last changed:** [date]
 **Who is responsible:** [name] · **Contact:** [e-mail address]
@@ -16,6 +16,7 @@ that it talks to. What it reads stays on your phone until you delete it or share
 | Session logs: commands to the adapter and the car's replies, including the VIN and fault codes | Looking things up later, reports, finding faults in the app | Until you delete them in **Logs**, or uninstall the app |
 | Positions, in the same logs | Only while you use **Track** or calibrate the speed by GPS | The same |
 | The list of ECUs of a car, cleared codes, settings, your own values | So that you do not have to do it again | Until you uninstall the app or clear its data |
+| What the tests measured on each car, by VIN, and the repairs you note | Comparing a test with the ones before | Until you remove it in **Car history**, or uninstall the app |
 | Details of the last crash | So that you can send them, if you want | Until you share or dismiss them |
 
 The app switches Android's cloud backup off for all of this.
@@ -47,7 +48,7 @@ The app switches Android's cloud backup off for all of this.
 ## Your rights
 
 We hold no data about you, so there is nothing we could show, correct or delete. What is on your phone is in your hands:
-**Logs** deletes single logs or all of them, and uninstalling the app deletes the rest.
+**Logs** deletes single logs or all of them, **Car history** single tests and repairs, and uninstalling the app deletes the rest.
 
 ## Children
 

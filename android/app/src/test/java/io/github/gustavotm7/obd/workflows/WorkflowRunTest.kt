@@ -1,5 +1,6 @@
 package io.github.gustavotm7.obd.workflows
 
+import io.github.gustavotm7.obd.history.Measure
 import io.github.gustavotm7.obd.diag.ModuleClient
 import io.github.gustavotm7.obd.elm.ElmSession
 import io.github.gustavotm7.obd.log.SessionLogger
@@ -87,6 +88,28 @@ class WorkflowRunTest {
         for (t in listOf("Goes on by itself at 176 °F.", "Ends by itself at 190 °F, or after 25 minutes.", "Drive at 60–75 mph where legal")) assertTrue("$t\n$seen", t in seen)
         val left = seen.filter { METRIC_UNIT.containsMatchIn(it) }
         assertTrue("still metric:\n" + left.joinToString("\n"), left.isEmpty())
+    }
+
+    /** What each test hands to the car's history on the demo car: numbers that belong to what its result says. */
+    @Test fun numbersForTheHistory() {
+        fun values(scale: Double, make: (Rig) -> Workflow): Map<Measure, Double> {
+            val r = Rig(DemoTransport(responseDelayMs = 3))
+            val w = make(r)
+            r.run(w, scale) { if (it.primary != null) UserAction.PRIMARY else null }
+            return w.state.value.values.also { v -> println("KEPT ${w.title}: " + v.entries.joinToString { (m, x) -> "${m.title} ${m.text(x)}" }) }
+        }
+        val battery = values(0.05) { BatteryWorkflow(it.obd) }
+        assertEquals(setOf(Measure.BATTERY_REST, Measure.BATTERY_CRANK, Measure.CHARGE_IDLE, Measure.CHARGE_LOADS), battery.keys)
+        assertEquals(12.5, battery.getValue(Measure.BATTERY_REST), 0.05)
+        assertEquals(10.2, battery.getValue(Measure.BATTERY_CRANK), 0.05)
+        val trims = values(0.05) { FuelTrimWorkflow(it.obd) }
+        assertTrue("$trims", trims.getValue(Measure.TRIM_IDLE) > trims.getValue(Measure.TRIM_2500))
+        assertEquals(setOf(Measure.MAP_BARO, Measure.THROTTLE_REST), values(0.05) { SensorSanityWorkflow(it.obd) }.keys)
+        // Ten times as fast the demo's sensors are read too slowly for a number (CatalystTest has them).
+        assertTrue(values(0.1) { CatalystWorkflow(it.obd) }.keys.all { it == Measure.CAT_SHARE || it == Measure.CAT_CHANGES })
+        assertEquals(setOf(Measure.WARM_MINUTES), values(0.01) { WarmUpWorkflow(it.obd) }.keys)
+        val pull = values(0.1) { TurboPullWorkflow(it.obd, Vehicles.GenesisBK2) }
+        assertTrue("$pull", pull.getValue(Measure.BOOST) in 0.5..2.0 && pull.getValue(Measure.BOOST_RPM) > 1500)
     }
 
     @Test fun batteryNeedsOneTap() {

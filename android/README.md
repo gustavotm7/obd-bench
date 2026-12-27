@@ -135,6 +135,7 @@ app/src/main/java/io/github/gustavotm7/obd/
               Poller makes sure only one loop reads the car
   workflows/  Guided tests (they move on when the car shows that a step is done) and their analysis;
               DemoPerson does the person's part on the demo car
+  history/    What tests measured on a car over the time, its repairs, and the comparison
   report/     Inspection (what the data means), the report as text and PDF
   support/    Crash record, problem report, removal of private data, CarRecord (a car's replies as a file)
   procedures/ Recorder and player for active procedures; simulated car only, not in the release build
@@ -153,6 +154,20 @@ app/src/main/java/io/github/gustavotm7/obd/
 ```
 
 ## Changelog
+
+### The history of a car
+
+What is normal differs from car to car. So the guided tests now keep their numbers, and each new result stands beside those from before.
+
+- **No taps more.** Under the result of a test: the numbers from before and from now, for battery, fuel trims, catalyst, sensors, warm-up,
+  turbo pull and wheel drives. Misfire and readiness keep only what they said: their counts depend on how long the engine ran.
+- **Before what?** Before the last repair, for the first test after it; else what is usual for this car (the middle of up to six tests, from three
+  on); else the last time. "Repaired something since then?" under the result takes the note where it matters.
+- **Better, worse, different, or the same**, never "faulty": that is what the tests are for. Each number has a limit under which a change is chance
+  (`Measure.noise`, estimates), and from four tests on nothing is new that the car has shown before.
+- **Tools → Car history:** a curve for each number, repairs as lines in it, every run after a tap (and Remove for one that went wrong), and Share as text.
+- Kept by VIN, only on the phone (`history_…` in the app's settings). Without a VIN by the one on the plate or by the car's own profile. A replayed log is no new drive.
+- The numbers are in the log and in what is shared too: `REPORT,<test>,measured,<number>`.
 
 ### Wheel speeds and faults, put right with the logs of 22 December
 

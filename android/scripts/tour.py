@@ -257,7 +257,7 @@ press(TAB["Tools"], "Tools")
 step("every tool")
 TOOLS = [
     "Misfire", "Fuel trims", "Catalyst / O2", "Sensors", "Warm-up", "Readiness", "Monitor tests", "Wheel sensor", "Wheel speeds",
-    "Battery", "Turbo pull", "Track", "Capture", "Custom PIDs", "Value finder", "CAN explorer", "Terminal", "Adapter check", "Link speed",
+    "Battery", "Turbo pull", "Track", "Capture", "Custom PIDs", "Value finder", "CAN explorer", "Terminal", "Adapter check", "Link speed", "Car history",
 ]
 for t in TOOLS:
     tap(t, scroll=True)

@@ -1,5 +1,6 @@
 package io.github.gustavotm7.obd.workflows
 
+import io.github.gustavotm7.obd.history.Measure
 import io.github.gustavotm7.obd.util.differenceShown
 import io.github.gustavotm7.obd.util.numberShown
 import io.github.gustavotm7.obd.util.rangeShown
@@ -84,6 +85,10 @@ data class TempSample(val tS: Double, val ect: Double)
  * cold: the temperature flattens out well below that.
  */
 object WarmUpAnalysis {
+    /** Only from cold: half warm it says nothing. */
+    fun minutesTo80(s: List<TempSample>): Double? =
+        s.firstOrNull()?.takeIf { it.ect <= 40 }?.let { start -> s.firstOrNull { it.ect >= 80 }?.let { (it.tS - start.tS) / 60 } }
+
     fun evaluate(s: List<TempSample>): List<Finding> {
         if (s.size < 5) return listOf(Finding(Severity.WARN, "Not enough data", "Record for at least a few minutes from a cold start."))
         val out = mutableListOf<Finding>()
@@ -121,8 +126,26 @@ data class PullSample(
 
 /** Full-throttle pull on a turbo engine: boost, spool, taper, heat soak, timing, mixture. */
 object PullAnalysis {
+    private fun fullThrottle(s: List<PullSample>) = s.filter { (it.tps ?: 0.0) >= 70 }
+
+    /** In two readings in a row: a single one can be the moment before the mixture is enriched. */
+    private fun leanest(boosted: List<PullSample>): Double? = boosted.takeIf { it.size >= 2 }?.zipWithNext { a, b -> minOf(a.lambda!!, b.lambda!!) }?.max()
+
+    private fun boosted(wot: List<PullSample>) = wot.filter { (it.map - it.baro) / 100 > 0.3 && it.lambda != null }
+
+    fun values(s: List<PullSample>): Map<Measure, Double?> {
+        val wot = fullThrottle(s)
+        if (wot.size < 5) return emptyMap()
+        val peak = wot.maxOf { (it.map - it.baro) / 100 }
+        // Without boost there is no "by which engine speed".
+        return mapOf(
+            Measure.BOOST to peak, Measure.BOOST_RPM to if (peak > 0.2) wot.first { (it.map - it.baro) / 100 >= 0.9 * peak }.rpm else null,
+            Measure.LAMBDA_BOOST to leanest(boosted(wot)), Measure.POWER to wot.mapNotNull { it.cv }.maxOrNull(),
+        )
+    }
+
     fun evaluate(s: List<PullSample>): List<Finding> {
-        val wot = s.filter { (it.tps ?: 0.0) >= 70 }
+        val wot = fullThrottle(s)
         if (wot.size < 5) return listOf(Finding(Severity.WARN, "No full-throttle pull recorded", "Floor it in 3rd gear from ~2,000 rpm to near the limiter while recording."))
         val out = mutableListOf<Finding>()
         fun boost(x: PullSample) = (x.map - x.baro) / 100
@@ -135,10 +158,7 @@ object PullAnalysis {
         wot.mapNotNull { it.cv }.maxOrNull()?.let { out += Finding(Severity.INFO, "Power ≈ ${shown(it, "CV")} (estimate from air flow)") }
 
         // Mixture: under boost the engine should run rich. Lean under boost is the dangerous case.
-        val boosted = wot.filter { boost(it) > 0.3 && it.lambda != null }
-        if (boosted.size >= 2) {
-            // In two readings in a row: a single one can be the moment before the mixture is enriched.
-            val leanest = boosted.zipWithNext { a, b -> minOf(a.lambda!!, b.lambda!!) }.max()
+        leanest(boosted(wot))?.let { leanest ->
             out += if (leanest > 0.85) Finding(Severity.BAD, "Lean under boost: λ up to ${f2(leanest)}", "Under boost λ should be ~0.75–0.82. Check fuel pressure, injectors, and for a boost leak after the MAF. Stop pulls until fixed.")
             else Finding(Severity.OK, "Mixture rich under boost (λ ≤ ${f2(leanest)})")
         }

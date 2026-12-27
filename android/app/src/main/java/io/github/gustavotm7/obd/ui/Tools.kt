@@ -5,7 +5,7 @@ import io.github.gustavotm7.obd.BuildConfig
 import io.github.gustavotm7.obd.control.WorkflowId
 
 /** Instruments with a page of their own. */
-enum class ToolId { MONITORS, WHEELS, TRACK, CAPTURE, CUSTOM_PIDS, FINDER, EXPLORER, TERMINAL, PROCEDURES, CAR_RECORD, LINK }
+enum class ToolId { MONITORS, WHEELS, TRACK, CAPTURE, CUSTOM_PIDS, FINDER, EXPLORER, TERMINAL, PROCEDURES, CAR_RECORD, LINK, HISTORY }
 
 /** The part of the car a tool is about; the grid is sorted by it. */
 enum class ToolGroup(val title: String, val symbol: ImageVector) {
@@ -15,6 +15,7 @@ enum class ToolGroup(val title: String, val symbol: ImageVector) {
     DRIVE("Drive", Symbols.car),
     ANY("Any ECU", Symbols.chip),
     ADAPTER("Adapter", Symbols.obdPlug),
+    CAR("This car", Symbols.car),
 }
 
 /** One tile of the tools grid: a guided test or an instrument. The same tile stands beside a code it fits. */
@@ -120,6 +121,12 @@ object Tools {
             ToolId.LINK, "Link speed", Symbols.link, ToolGroup.ADAPTER,
             "Finds the fastest settings that lose no values on this car. With one ECU answering, a request can say how many replies to expect, and the adapter does " +
                 "not wait for more. Read only; run it with the engine idling.",
+        ),
+        page(
+            ToolId.HISTORY, "Car history", Symbols.history, ToolGroup.CAR,
+            "What the guided tests measured on this car, over the time. Each new result is compared with the last one, with what is usual for this car (from three " +
+                "tests on), or with the time before a repair. Green is better, yellow is worse, blue is different; small changes are the same. It says nothing about good " +
+                "or bad in itself: that is what the tests are for. A yellow line in a curve is a repair. Kept by VIN, only on this phone.",
         ),
     )
 

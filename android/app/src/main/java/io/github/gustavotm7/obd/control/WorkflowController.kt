@@ -1,5 +1,6 @@
 package io.github.gustavotm7.obd.control
 
+import io.github.gustavotm7.obd.history.Run
 import io.github.gustavotm7.obd.AppGraph
 import io.github.gustavotm7.obd.diag.Ecu
 import io.github.gustavotm7.obd.diag.Ecus
@@ -33,9 +34,10 @@ class WorkflowController(
     private val poller: Poller,
     private val diag: DiagnosticsController,
     private val connection: ConnectionController,
+    private val history: HistoryController,
 ) {
-    /** [fromMs], [toMs]: when it ran, for the part of the log that belongs to it. */
-    data class Running(val id: WorkflowId, val workflow: Workflow, val fromMs: Long, val toMs: Long? = null)
+    /** [fromMs], [toMs]: when it ran, for the part of the log that belongs to it. [run]: what the car's history keeps of it. */
+    data class Running(val id: WorkflowId, val workflow: Workflow, val fromMs: Long, val toMs: Long? = null, val run: Run? = null)
 
     private val _running = MutableStateFlow<Running?>(null)
     val running: StateFlow<Running?> = _running.asStateFlow()
@@ -70,7 +72,9 @@ class WorkflowController(
                 g.logger.log(Source.REPORT, name = "workflow ${w.title}", rawHex = it.severity.name, value = it.title + if (it.detail.isNotEmpty()) " — ${it.detail}" else "")
             }
             done.error?.let { g.logger.log(Source.SYS, name = "workflow_error", rawHex = w.title, value = it) }
-            _running.update { if (it?.workflow === w) it.copy(toMs = System.currentTimeMillis()) else it }
+            // The wheel monitor has handed over its own drive.
+            val run = if (id == WorkflowId.WHEEL_SENSOR) history.state.value.history.of(id).lastOrNull { it.timeMs >= from } else history.ended(id, done, from)
+            _running.update { if (it?.workflow === w) it.copy(toMs = System.currentTimeMillis(), run = run) else it }
         }
     }
 
