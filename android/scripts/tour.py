@@ -64,18 +64,6 @@ def nodes():
     return [(t, x, y, n.get("package")) for n, x, y in dump() for t in {n.get("text"), n.get("content-desc")} - {"", None}]
 
 
-def write(field, text):
-    """Types into the input field with that number, counted from the top."""
-    fields = [(x, y) for n, x, y in dump() if n.get("class") == "android.widget.EditText"]
-    if len(fields) <= field:
-        fail(f"no input field {field}: {len(fields)} on the screen, {texts()[:20]}")
-    sh(f"input tap {fields[field][0]} {fields[field][1]}")
-    time.sleep(1.5 * SLOW)  # the keyboard comes up, and the window makes room
-    sh(f"input text {text}")
-    time.sleep(0.5 * SLOW)
-    alive(text)
-
-
 def texts():
     return [t for t, *_ in nodes()]
 
@@ -142,6 +130,16 @@ def press(at, name):
 def back():
     sh("input keyevent BACK")
     time.sleep(0.5 * SLOW)
+
+
+def write(label, text):
+    """Types into the input field with [label] (which stands in it while it is empty)."""
+    tap(label, exact=False, scroll=True)
+    time.sleep(1.5 * SLOW)  # the keyboard comes up, and the page makes room
+    sh(f"input text {text}")
+    time.sleep(0.5 * SLOW)
+    back()  # the keyboard
+    alive(text)
 
 
 def answer_android():
@@ -286,10 +284,9 @@ tap("Analyse")
 time.sleep(6 * SLOW)
 tap("Note", scroll=True)
 see("Setup at the rear left")
-write(1, "1.6")
-write(0, "new")
+write("Spacer, in", "1.6")
+write("Sensor (new", "new")
 shot("7-setup")
-back()  # the keyboard
 tap("Save setup", scroll=True)
 see("sensor: new · spacer 1.6 in")  # these phones are at home in the US
 tap("Demo", exact=False)
@@ -324,7 +321,12 @@ sh(f"am crash {APP}")
 time.sleep(4 * SLOW)
 if not crashes():
     fail("this tour would not notice a crash")
-sh("logcat -b crash -c")
+# Now and then the log is not cleared the first time.
+for _ in range(6):
+    sh("logcat -b crash -c")
+    if not crashes():
+        break
+    time.sleep(1)
 launch()
 time.sleep(2 * SLOW)
 answer_android()
