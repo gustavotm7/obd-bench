@@ -36,7 +36,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -67,9 +66,8 @@ fun sevLabel(s: Severity) = when (s) {
 
 /** One guided test on one page: what to do now with the live value, the steps below it, then the result. */
 @Composable
-fun WorkflowScreen(wf: Workflow, tool: Tool, onClose: () -> Unit, onRestart: () -> Unit, above: @Composable () -> Unit = {}) {
+fun WorkflowScreen(wf: Workflow, tool: Tool, onClose: () -> Unit, onRestart: () -> Unit, onShare: (String) -> Unit, above: @Composable () -> Unit = {}) {
     val st by wf.state.collectAsStateWithLifecycle()
-    val context = LocalContext.current
     KeepScreenOn(!st.done)
     Column(Modifier.fillMaxSize()) {
         BackRow(if (st.done) "‹ Back" else "✕ Cancel", wf.title, tool.help, onClose)
@@ -98,7 +96,7 @@ fun WorkflowScreen(wf: Workflow, tool: Tool, onClose: () -> Unit, onRestart: () 
                 BarButton("Run again", onRestart)
                 if (findings != null) BarButton("Share", {
                     val text = wf.title + "\n" + findings.joinToString("\n") { "[${sevLabel(it.severity)}] ${it.title}" + if (it.detail.isNotEmpty()) "\n    ${it.detail}" else "" }
-                    shareText(context, wf.title, text)
+                    onShare(text)
                 })
             }
             step?.primary != null || step?.secondary != null -> ActionBar {

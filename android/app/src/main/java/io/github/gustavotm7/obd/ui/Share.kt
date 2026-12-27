@@ -9,6 +9,8 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.platform.LocalView
 import androidx.core.content.FileProvider
 import io.github.gustavotm7.obd.graph
+import io.github.gustavotm7.obd.log.SessionLogger
+import io.github.gustavotm7.obd.log.fileStamp
 import io.github.gustavotm7.obd.support.Scrub
 import java.io.File
 import kotlinx.coroutines.Dispatchers
@@ -17,8 +19,8 @@ import kotlinx.coroutines.withContext
 
 private fun Context.uriFor(f: File): Uri = FileProvider.getUriForFile(this, "$packageName.files", f)
 
-/** Opens the share sheet for one or more files the app wrote. */
-fun shareFiles(context: Context, files: List<File>, mime: String) {
+/** Opens the share sheet for one or more files the app wrote, with [text] if there is something to say about them. */
+fun shareFiles(context: Context, files: List<File>, mime: String, subject: String? = null, text: String? = null) {
     if (files.isEmpty()) return
     val uris = files.map { context.uriFor(it) }
     val send = if (uris.size == 1) {
@@ -26,7 +28,8 @@ fun shareFiles(context: Context, files: List<File>, mime: String) {
     } else {
         Intent(Intent.ACTION_SEND_MULTIPLE).putParcelableArrayListExtra(Intent.EXTRA_STREAM, ArrayList(uris))
     }
-    send.setType(mime).putExtra(Intent.EXTRA_SUBJECT, files.first().nameWithoutExtension).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    send.setType(mime).putExtra(Intent.EXTRA_SUBJECT, subject ?: files.first().nameWithoutExtension).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    if (text != null) send.putExtra(Intent.EXTRA_TEXT, text)
     context.startActivity(Intent.createChooser(send, if (files.size == 1) files.first().name else "${files.size} files"))
 }
 
@@ -40,6 +43,24 @@ fun shareLogs(context: Context, files: List<File>) {
             File(dir, f.name).also { c -> c.bufferedWriter().use { w -> f.useLines { l -> l.forEach { w.write(Scrub.hideInRow(it)); w.write("\n") } } } }
         }
         withContext(Dispatchers.Main) { shareFiles(context, copies, "text/csv") }
+    }
+}
+
+/**
+ * Shares a result: the text, and with it what was logged for just this part, so that whoever gets it can check it.
+ * [tool] goes into the name of the file; [more]: rows about it that stand somewhere else in the log.
+ */
+fun shareResult(context: Context, title: String, tool: String, text: String, log: File?, fromMs: Long, toMs: Long, more: List<String> = emptyList()) {
+    if (log == null) return shareText(context, title, text)
+    val app = context.applicationContext
+    val vin = context.graph.shareVin.on.value
+    context.graph.scope.launch {
+        context.graph.logger.flush()
+        val dir = File(app.cacheDir, "shared").apply { deleteRecursively(); mkdirs() }
+        // OBD_<car>_<when>_<tool>.csv, beside the log it is from when sorted by name.
+        val name = log.name.split('_').take(2).joinToString("_") + "_" + fileStamp(fromMs) + "_" + tool.filter { it.isLetterOrDigit() } + ".csv"
+        val file = runCatching { SessionLogger.part(log, fromMs, toMs, File(dir, name), more) { if (vin) it else Scrub.hideInRow(it) } }.getOrNull()
+        withContext(Dispatchers.Main) { if (file == null) shareText(context, title, text) else shareFiles(context, listOf(file), "text/csv", title, if (vin) text else Scrub.hide(text)) }
     }
 }
 

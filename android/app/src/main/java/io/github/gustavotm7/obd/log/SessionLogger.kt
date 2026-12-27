@@ -111,6 +111,35 @@ class SessionLogger(dir: File, vehicleId: String, now: Date = Date()) {
     }
 
     companion object {
+        /** Rows that say what the rest is about: the app, the units, the adapter. */
+        private val ABOUT = setOf("app_start", "units", "connect", "adapter")
+
+        /**
+         * Copies what was logged from [fromMs] to [toMs] in [log], with the latest rows before it that say what it is
+         * about, and [more]. Null if nothing was logged then. [change]: what is done to each row on the way.
+         */
+        fun part(log: File, fromMs: Long, toMs: Long, to: File, more: List<String> = emptyList(), change: (String) -> String = { it }): File? {
+            val about = LinkedHashMap<String, String>()
+            var rows = 0
+            to.bufferedWriter().use { w ->
+                fun put(l: String) { w.write(change(l)); w.newLine() }
+                put(HEADER)
+                log.useLines { lines ->
+                    for (l in lines) {
+                        val t = l.substringBefore(',').toLongOrNull() ?: continue
+                        if (t > toMs) continue
+                        if (t >= fromMs) {
+                            if (rows++ == 0) { about.values.forEach(::put); more.forEach(::put) }
+                            put(l)
+                        } else if (",${Source.SYS},," in l) {
+                            l.split(',', limit = 5).getOrNull(3)?.takeIf { it in ABOUT }?.let { about[it] = l }
+                        }
+                    }
+                }
+            }
+            return if (rows > 0) to else null.also { to.delete() }
+        }
+
         const val HEADER = "timestamp_ms,source,id,name,raw_hex,value,unit"
 
         fun fileName(vehicleId: String, now: Date): String {

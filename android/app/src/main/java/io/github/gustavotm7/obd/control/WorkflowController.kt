@@ -21,6 +21,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 /** The guided tests. */
@@ -33,7 +34,8 @@ class WorkflowController(
     private val diag: DiagnosticsController,
     private val connection: ConnectionController,
 ) {
-    data class Running(val id: WorkflowId, val workflow: Workflow)
+    /** [fromMs], [toMs]: when it ran, for the part of the log that belongs to it. */
+    data class Running(val id: WorkflowId, val workflow: Workflow, val fromMs: Long, val toMs: Long? = null)
 
     private val _running = MutableStateFlow<Running?>(null)
     val running: StateFlow<Running?> = _running.asStateFlow()
@@ -57,9 +59,10 @@ class WorkflowController(
         diag.stopScan()
         val w = create(id)
         w.timeScale = timeScale
+        val from = System.currentTimeMillis()
         g.logger.log(Source.SYS, name = "workflow_start", rawHex = w.title)
         w.start(g.scope)
-        _running.value = Running(id, w)
+        _running.value = Running(id, w, from)
         connection.demo?.let { car -> person = g.scope.launch { DemoPerson(car).follow(w) } }
         logJob = g.scope.launch {
             val done = w.state.first { it.done }
@@ -67,6 +70,7 @@ class WorkflowController(
                 g.logger.log(Source.REPORT, name = "workflow ${w.title}", rawHex = it.severity.name, value = it.title + if (it.detail.isNotEmpty()) " — ${it.detail}" else "")
             }
             done.error?.let { g.logger.log(Source.SYS, name = "workflow_error", rawHex = w.title, value = it) }
+            _running.update { if (it?.workflow === w) it.copy(toMs = System.currentTimeMillis()) else it }
         }
     }
 

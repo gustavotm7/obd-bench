@@ -21,6 +21,10 @@ class LogReaderTest {
         assertEquals(2, f.size)
         assertEquals(1021L, f[0].tMs)
         assertEquals(listOf(0xF0, 0x09, 0x33, 0xCD, 0, 0, 0, 0xF9), f[0].data.toList())
+        assertEquals("F0 09 33 CD 00 00 00 F9", f[0].raw)
+        assertEquals("F0 09 33 CD 00 00 00 F9", f[0].at(5).raw)
+        assertEquals("the first after a command", listOf(true, false), f.map { it.startsWindow })
+        assertEquals("" to "0A", RecordedFrame(0, intArrayOf()).raw to RecordedFrame(0, intArrayOf(10)).raw)
     }
 
     @Test fun webToolCsvRowsAreMerged() {

@@ -7,6 +7,7 @@ import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.roundToInt
+import kotlin.math.roundToLong
 import kotlin.math.sin
 
 /** What the signal of one wheel does over a turn of it. */
@@ -79,8 +80,8 @@ class RingCheck(private val cfg: WheelConfig) {
     private val pulsesPerRev = cfg.pulsesPerRev
 
     private class Sums(teeth: Int) {
-        val re = DoubleArray(ORDERS.size)
-        val im = DoubleArray(ORDERS.size)
+        val re = DoubleArray(FIFTIETHS.size)
+        val im = DoubleArray(FIFTIETHS.size)
         val fold = DoubleArray(teeth * 2)
         val hits = IntArray(teeth * 2)
         var n = 0
@@ -92,12 +93,15 @@ class RingCheck(private val cfg: WheelConfig) {
         private val x = ArrayList<Double>() // turns
         private val y = ArrayList<Double>() // pulses more than expected
         private var pulses = 0L
+        /** All the angles there are: a pulse moves the rhythm of n / 50 per turn on by n steps. A long log needs hundreds of millions. */
+        private val sines = DoubleArray(50 * perTurn) { sin(2 * PI * it / (50 * perTurn)) }
+        private val cosines = DoubleArray(50 * perTurn) { cos(2 * PI * it / (50 * perTurn)) }
         private var expected = 0.0
         private var from = 0.0
         private var sums = Sums(perTurn / 2)
 
         // The finished stretches.
-        private val strength = DoubleArray(ORDERS.size)
+        private val strength = DoubleArray(FIFTIETHS.size)
         private val fold = DoubleArray(perTurn)
         private val hits = IntArray(perTurn)
         private var points = 0
@@ -126,12 +130,13 @@ class RingCheck(private val cfg: WheelConfig) {
                     for (i in x.indices) {
                         val u = x[i] - x0
                         val r = y[i] - (a + b * u + c * u * u)
-                        for (o in ORDERS.indices) {
-                            val phi = 2 * PI * ORDERS[o] * x[i]
-                            sums.re[o] += r * cos(phi)
-                            sums.im[o] += r * sin(phi)
+                        val pulse = (x[i] * perTurn).roundToLong()
+                        for (o in FIFTIETHS.indices) {
+                            val phi = (pulse * FIFTIETHS[o] % sines.size).toInt()
+                            sums.re[o] += r * cosines[phi]
+                            sums.im[o] += r * sines[phi]
                         }
-                        val at = ((x[i] * perTurn).roundToInt() % perTurn + perTurn) % perTurn
+                        val at = (pulse % perTurn).toInt()
                         sums.fold[at] += r
                         sums.hits[at]++
                     }
@@ -152,7 +157,7 @@ class RingCheck(private val cfg: WheelConfig) {
 
         /** Adds the current stretch, turned so that its rhythm of once per turn begins where that of the others does. */
         private fun add(strength: DoubleArray, fold: DoubleArray, hits: IntArray) {
-            for (o in ORDERS.indices) strength[o] += 2 * hypot(sums.re[o], sums.im[o])
+            for (o in FIFTIETHS.indices) strength[o] += 2 * hypot(sums.re[o], sums.im[o])
             val by = (atan2(sums.im[0], sums.re[0]) / (2 * PI) * perTurn).roundToInt()
             for (i in 0 until perTurn) {
                 val to = ((i - by) % perTurn + perTurn) % perTurn
@@ -200,8 +205,8 @@ class RingCheck(private val cfg: WheelConfig) {
         const val MIN_POINTS = 12
         const val MIN_STRETCH = 60
 
-        /** Once per turn, then the others to compare with. */
-        val ORDERS: DoubleArray = doubleArrayOf(1.0) + (30..70).map { it / 50.0 }.filter { abs(it - 1) > 0.07 }
+        /** The rhythms, in fiftieths per turn: once per turn, then the others to compare with. */
+        val FIFTIETHS: IntArray = intArrayOf(50) + (30..70).filter { abs(it - 50) > 3 }
 
         /** Normal equations of a parabola: [s] sums of powers, [v] of the values. */
         fun solve(s: DoubleArray, v: DoubleArray): Triple<Double, Double, Double>? {

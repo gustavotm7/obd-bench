@@ -11,6 +11,7 @@ import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
+import android.os.SystemClock
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
@@ -39,6 +40,7 @@ import kotlinx.coroutines.launch
 class WheelService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private var wakeLock: PowerManager.WakeLock? = null
+    private var awakeAt = 0L
     private var lastUpdate = 0L
     private var watch: Job? = null
 
@@ -62,11 +64,7 @@ class WheelService : Service() {
             stopSelf()
             return START_NOT_STICKY
         }
-        if (wakeLock == null) {
-            wakeLock = (getSystemService(Context.POWER_SERVICE) as PowerManager)
-                .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "OBDBench:wheels")
-                .apply { setReferenceCounted(false); acquire(4 * 60 * 60 * 1000L) }
-        }
+        stayAwake()
         wheels.onFault = { e -> postFault(e) }
         watch?.cancel()
         watch = scope.launch {
@@ -79,6 +77,7 @@ class WheelService : Service() {
                     stopSelf()
                     return@collectLatest
                 }
+                stayAwake()
                 val now = System.currentTimeMillis()
                 if (now - lastUpdate >= 1000) {
                     lastUpdate = now
@@ -87,6 +86,16 @@ class WheelService : Service() {
             }
         }
         return START_NOT_STICKY
+    }
+
+    /** For ten more minutes, asked again all the time while it records: however long the drive, it does not run out. */
+    private fun stayAwake() {
+        val now = SystemClock.elapsedRealtime()
+        val lock = wakeLock ?: (getSystemService(Context.POWER_SERVICE) as PowerManager)
+            .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "OBDBench:wheels").apply { setReferenceCounted(false) }.also { wakeLock = it; awakeAt = now - AGAIN_MS }
+        if (now - awakeAt < AGAIN_MS) return
+        awakeAt = now
+        lock.acquire(10 * AGAIN_MS)
     }
 
     /** A heads-up notification for each fault onset, so it is seen with the screen off. */
@@ -160,6 +169,7 @@ class WheelService : Service() {
     companion object {
         private const val CHANNEL = "wheels"
         private const val NOTIFICATION_ID = 41
+        private const val AGAIN_MS = 60_000L
         private const val FAULT_CHANNEL = "wheel_faults"
         private const val FAULT_ID_BASE = 1000
         private const val ACTION_STOP = "io.github.gustavotm7.obd.STOP_WHEELS"

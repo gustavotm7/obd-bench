@@ -55,8 +55,8 @@ reference.
 | 12 | Drive at 100–120 km/h where legal, at least 20 km | It ends by itself at the first fault, with speed, distance and wheel turns since the clear; or tap Finish: "this looks fixed" only after 20 km above 95 km/h, with left like right and no C1207 |
 | 13 | Look at the result | No line "The recording ended by itself", and little or nothing "not recorded" |
 
-Do it before and after the repair, on the same road. **Logs → Analyse**, then **Compare with another log**, puts the
-two side by side.
+Do it before and after the repair, on the same road. **Logs → Analyse → Compare** puts the two
+side by side, also when both are in the same log.
 
 ## Then send
 

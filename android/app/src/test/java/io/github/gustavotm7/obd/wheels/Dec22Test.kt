@@ -1,6 +1,7 @@
 package io.github.gustavotm7.obd.wheels
 
 import io.github.gustavotm7.obd.log.LogReader
+import io.github.gustavotm7.obd.log.RecordedDrive
 import io.github.gustavotm7.obd.vehicles.Vehicles
 import java.io.File
 import java.util.zip.GZIPInputStream
@@ -15,9 +16,12 @@ object Recorded {
 
     fun text(name: String): String = File(dir, name).let { f -> if (f.extension == "gz") GZIPInputStream(f.inputStream()).use { it.readBytes().decodeToString() } else f.readText() }
 
+    /** Each of these logs is one drive, also where the recording was stopped and started again, or the phone slept. */
+    fun drive(name: String): RecordedDrive = LogReader.readDrives(text(name).lineSequence(), absRequest = "7D1").single()
+
     fun analyse(name: String, clears: List<Long>? = null): LogAnalysisResult {
-        val t = text(name)
-        return LogAnalysis.analyse(LogReader.readFrames(t), Vehicles.GenesisBK2.wheels!!, 2.0, clears ?: LogReader.readClears(t, "7D1"))
+        val d = drive(name)
+        return LogAnalysis.analyse(d.frames, Vehicles.GenesisBK2.wheels!!, 2.0, clears ?: d.clears)
     }
 }
 
@@ -95,9 +99,9 @@ class Dec22Test {
 
     /** What the owner noted about the three drives is in the logs. */
     @Test fun setups() {
-        assertEquals(Setup("new", 1.6, null, "suspected cracked tone ring"), Setup.read(Recorded.text("genesis_20261222_123527.csv.gz")))
-        assertEquals("sensor: new · no spacer · air gap not measured · ring: suspected cracked tone ring", Setup.read(Recorded.text("genesis_20261226_180853.csv.gz")).text())
-        assertTrue(Setup.read(Recorded.text("genesis_4b1_city_clean.csv")).isEmpty)
+        assertEquals(Setup("new", 1.6, null, "suspected cracked tone ring"), Recorded.drive("genesis_20261222_123527.csv.gz").setup)
+        assertEquals("sensor: new · no spacer · air gap not measured · ring: suspected cracked tone ring", Recorded.drive("genesis_20261226_180853.csv.gz").setup.text())
+        assertTrue(Recorded.drive("genesis_4b1_city_clean.csv").setup.isEmpty)
     }
 
     /** The rear left ring shows in every drive, the one without a fault included; no other wheel has anything like it. */

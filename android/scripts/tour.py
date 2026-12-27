@@ -142,6 +142,25 @@ def write(label, text):
     alive(text)
 
 
+def phone_time():
+    return int(sh("date +%s").strip()) * 1000
+
+
+def wheel_frames():
+    """The times of the wheel frames in the newest log. It is in the app's own folder, which only this kind of Android opens."""
+    time.sleep(2)  # the app writes once a second
+    adb("root")
+    adb("wait-for-device")
+    log = sh(f"cat $(ls -t /data/data/{APP}/files/logs/OBD_*.csv | head -1)")
+    adb("unroot")
+    time.sleep(1)
+    adb("wait-for-device")
+    out = [int(line.split(",")[0]) for line in log.splitlines() if ",CAN,4B1," in line]
+    if not out:
+        fail(f"no wheel frames in the log: {log[:300]}")
+    return out
+
+
 def answer_android():
     """Says yes to Android's own questions (permissions, Bluetooth), which lie over the app."""
     for _ in range(6):
@@ -267,9 +286,20 @@ service = sh(f"dumpsys activity services {APP}")
 if "WheelService" not in service or "isForeground=true" not in service:
     fail("the wheel monitor has no foreground service")
 sh("input keyevent HOME; input keyevent SLEEP")
-time.sleep(5 * SLOW)
+# Android's deepest power saving, as after an hour in the pocket: that is where a drive once lost 205 seconds.
+sh("dumpsys battery unplug; dumpsys deviceidle force-idle")
+if "IDLE" not in sh("dumpsys deviceidle get deep"):
+    fail("this phone does not go to sleep, so the step proves nothing")
+asleep = phone_time()
+time.sleep(60)
 alive("screen off")
-sh("input keyevent WAKEUP; wm dismiss-keyguard")
+awake = phone_time()
+sh("dumpsys deviceidle unforce; dumpsys battery reset; input keyevent WAKEUP; wm dismiss-keyguard")
+frames = [t for t in wheel_frames() if asleep <= t <= awake]
+longest = max(b - a for a, b in zip([asleep] + frames, frames + [awake]))
+print(f"          {len(frames)} wheel frames in {(awake - asleep) / 1000:.0f} s asleep, longest gap {longest} ms", flush=True)
+if longest > 5000 or len(frames) < (awake - asleep) / 1000 * 20:
+    fail(f"the recording has holes while the phone sleeps: {len(frames)} frames, longest gap {longest} ms")
 launch()
 time.sleep(2 * SLOW)
 shot("6-wheel-speeds")
@@ -281,7 +311,7 @@ press(TAB["Logs"], "Logs")
 see("OBD_", 30)
 # The drive just recorded, and what was fitted: with a real keyboard, which must not cover what is needed.
 tap("Analyse")
-time.sleep(6 * SLOW)
+see("Recorded drive", 60)
 tap("Note", scroll=True)
 see("Setup at the rear left")
 write("Spacer, in", "1.6")
@@ -289,6 +319,12 @@ write("Sensor (new", "new")
 shot("7-setup")
 tap("Save setup", scroll=True)
 see("sensor: new · spacer 1.6 in")  # these phones are at home in the US
+tap("Compare")
+see("Compare with")
+back()
+see("Recorded drive")
+back()
+see("This session")
 tap("Demo", exact=False)
 tap("US", scroll=True)
 tap("Metric", scroll=True)

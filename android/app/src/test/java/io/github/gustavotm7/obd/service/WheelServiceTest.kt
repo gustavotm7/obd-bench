@@ -12,6 +12,7 @@ import java.io.IOException
 import java.net.InetAddress
 import java.net.ServerSocket
 import java.net.Socket
+import java.time.Duration
 import kotlin.concurrent.thread
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -31,6 +32,8 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowLooper
+import org.robolectric.shadows.ShadowPowerManager
+import org.robolectric.shadows.ShadowSystemClock
 
 /** A recording with the phone in the pocket: it goes on, comes first, and does not end in silence. */
 @RunWith(RobolectricTestRunner::class)
@@ -70,6 +73,15 @@ class WheelServiceTest {
         until("frames") { (g.wheels.state.value.report?.frames ?: 0) > 40 }
         assertTrue(titles().toString(), titles().any { it.startsWith("Wheel monitor") })
 
+        // Awake with the screen off, however long it takes: 20 hours, looked at every 5 minutes.
+        val lock = ShadowPowerManager.getLatestWakeLock()
+        repeat(240) {
+            ShadowSystemClock.advanceBy(Duration.ofMinutes(5))
+            val had = g.wheels.state.value.report!!.frames
+            until("still recording") { (g.wheels.state.value.report?.frames ?: 0) > had + 5 }
+            assertTrue("asleep after ${(it + 1) * 5} minutes", lock.isHeld)
+        }
+
         // The connection is back: nothing else may take the adapter now.
         val t = connect()
         val had = g.wheels.state.value.report!!.frames
@@ -82,6 +94,7 @@ class WheelServiceTest {
         until("the notification") { "Wheel recording ended" in titles() }
         assertTrue(g.session.state.value is SessionState.Failed)
         service.destroy()
+        assertFalse("let go in the end", lock.isHeld)
     }
 
     /** A Wi-Fi adapter in a car that drives at 110 km/h, on this computer: the app connects to it like to a real one. */

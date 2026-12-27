@@ -81,6 +81,8 @@ class WheelMonitor(
     private val reconnect: suspend () -> Boolean? = { null },
     /** The car's own speed (PID 0D), or null. */
     private val carSpeed: suspend () -> Double? = { null },
+    /** Rows for the log at the beginning of each run: what is fitted. */
+    private val notes: () -> List<String> = { emptyList() },
     /** A run has begun, for what must go on with the screen off. */
     private val onStart: () -> Unit = {},
 ) {
@@ -225,6 +227,7 @@ class WheelMonitor(
         resetRun(start)
         canMonitor.invalidate()
         logger.log(Source.SYS, name = "wheel_monitor_start", id = cfg.canId, value = "%.4f".format(Locale.US, calc.circumferenceM), unit = "m")
+        logger.add(notes())
 
         var error: String? = null
         session.holdFastLink(true)
