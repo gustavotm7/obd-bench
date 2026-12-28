@@ -97,6 +97,24 @@ class Dec22Test {
         assertTrue(r.verdict(), " s above 95 km/h" in r.verdict() && "OK" !in r.verdict())
     }
 
+    /** The C1207 test of 28 December: a fault at only 52 km/h, after 1.9 km that never went above 76. No highway is needed for it. */
+    @Test fun aFaultInTown() {
+        val a = Recorded.analyse("genesis_20261228_174721.csv.gz")
+        val r = a.report
+        println(r.toText())
+        assertEquals(6798, r.frames)
+        assertEquals(a.events.map { it.message }.toString(), 1, r.faults.size + r.stalls.sum() + r.deviations)
+        val f = r.faults.single()
+        assertEquals(RL, f.wheel)
+        assertEquals(51.8, f.speedKmh!!, 1.0)
+        assertEquals(76.4, r.maxKmh, 1.0)
+        assertEquals("since the clear", 951.0, f.since!!.turns, 4.0)
+        assertTrue(f.since!!.clear)
+        assertEquals(0.86, kotlin.math.abs(r.ring(RL)!!.step), 0.04)
+        assertEquals("the RL ring has an uneven gap", r.ringResult())
+        assertTrue(r.verdict(), r.verdict().startsWith("RL 1 fault(s) at 52 km/h"))
+    }
+
     /** What the owner noted about the three drives is in the logs. */
     @Test fun setups() {
         assertEquals(Setup("new", 1.6, null, "suspected cracked tone ring"), Recorded.drive("genesis_20261222_123527.csv.gz").setup)

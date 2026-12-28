@@ -412,8 +412,8 @@ class DiagnosticsController(
         if (obd.isNotEmpty()) {
             val others = ecus().any { it.obd && it.key !in keys && it.codes.isNotEmpty() }
             // Mode 04 to everyone clears every OBD-II ECU, so with codes in another one it goes to the chosen ECU only.
-            val ok = if (!others) g.obd.clearCodes() else obd.map { g.obd.clearCodes(it.address?.req ?: g.obd.engineRequestId) }.all { it }
-            if (!ok) obd.forEach { failed[it.key] = "did not confirm" }
+            if (!others) g.obd.clear()?.let { why -> obd.forEach { failed[it.key] = why } }
+            else for (e in obd) g.obd.clear(e.address?.req ?: g.obd.engineRequestId)?.let { failed[e.key] = it }
         }
         for (e in targets) {
             val m = e.module ?: e.address?.let { ModuleInfo(it.req, it.resp, e.name, NameSource.LIKELY, null, emptyList(), null) } ?: continue
@@ -440,7 +440,7 @@ class DiagnosticsController(
     private fun keepEvidence(targets: List<Ecu>, engine: Boolean) {
         g.logger.log(Source.TERM, id = targets.joinToString(" ") { it.key }, name = "confirmed", rawHex = "04 / 14 FF 00", value = "Clear codes: ${targets.joinToString { it.name }}")
         for (e in targets) {
-            g.logger.log(Source.REPORT, id = e.key, name = "codes before clearing", rawHex = e.codes.joinToString(" ") { it.dtc.code }, value = e.name + ": " + e.codes.joinToString { "${it.dtc.code} (${it.tags.joinToString()})" }.ifEmpty { "none read" })
+            g.logger.log(Source.REPORT, id = e.key, name = "codes before clearing", rawHex = e.codes.joinToString(" ") { it.dtc.code }, value = e.name + ": " + e.codes.joinToString { "${it.dtc.code} (${it.tags.joinToString()})" }.ifEmpty { if (e.state == Ecu.State.READ) "no codes" else "not read" })
         }
         if (engine) for (f in _engine.value.freezes) {
             g.logger.log(Source.REPORT, id = Ecus.ENGINE, name = "freeze frame before clearing", rawHex = f.cause.orEmpty(), value = f.values.joinToString { "${it.name} ${it.text()} ${it.unit}".trim() })

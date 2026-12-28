@@ -155,6 +155,15 @@ app/src/main/java/io/github/gustavotm7/obd/
 
 ## Changelog
 
+### Clearing codes says what happened
+
+From the car, 2026-12-28: the engine did not clear while it was running, and the app said "did not confirm" above a green "Cleared 17:52: nothing came back so
+far", which was about the ABS.
+
+- With the engine running it says so, and what to do: engine off, ignition on, clear again. A refusal with a reason is named.
+- The line about what came back names the ECU: "ABS / ESC cleared 17:52: …".
+- P050A to P050E (cold start) have their descriptions.
+
 ### The history of a car
 
 What is normal differs from car to car. So the guided tests now keep their numbers, and each new result stands beside those from before.

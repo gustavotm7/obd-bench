@@ -213,7 +213,7 @@ data class DriveReport(
     override fun hashCode() = System.identityHashCode(this)
 
     companion object {
-        /** The faults on this car came mostly above 100 km/h (some also below 70). */
+        /** The faults on this car came mostly above 95 km/h, but also at 66, 68 and 52. */
         const val FAST_KMH = 95.0
 
         /** So far at that speed without a fault says something. */
