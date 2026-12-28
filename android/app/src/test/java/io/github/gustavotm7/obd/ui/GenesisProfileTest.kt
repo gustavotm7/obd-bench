@@ -1,5 +1,17 @@
 package io.github.gustavotm7.obd.ui
 
+import io.github.gustavotm7.obd.wheels.RL
+import io.github.gustavotm7.obd.workflows.WheelDriveAnalysis
+import io.github.gustavotm7.obd.workflows.WheelDrive
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.Modifier
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.background
+import androidx.activity.compose.setContent
 import kotlinx.coroutines.runBlocking
 import io.github.gustavotm7.obd.workflows.Severity
 import io.github.gustavotm7.obd.history.Run
@@ -195,7 +207,7 @@ class GenesisProfileTest : ScreenRig() {
         tap("Tools")
         val first = test()
         assertEquals(DemoCar.GENESIS.vin, h.state.value.car)
-        shows("Kept as the first numbers of this car.")
+        shows("Kept as the first numbers of this car")
         // Two weeks ago, in truth: with a leak it was +19 %.
         val day = 24 * 3600_000L
         val sick = listOf(14L, 9L, 5L).mapIndexed { i, ago -> Run(first.timeMs - ago * day, WorkflowId.FUEL_TRIMS, Severity.BAD, "Lean everywhere", mapOf(Measure.TRIM_IDLE to 26.0 + i, Measure.TRIM_2500 to 19.5 - i)) }
@@ -339,6 +351,19 @@ class GenesisProfileTest : ScreenRig() {
         shows("Start")
         assertFalse(vm.wheels.isRunning)
         assertEquals(km, vm.wheels.state.value.report!!.distanceKm, 0.0)
+    }
+
+    /** The real fault of 28 December: what it is, the numbers behind it, what to check and which part, on one screen. */
+    @Test fun theResultOfARealFault() {
+        val r = Recorded.analyse("genesis_20261228_174721.csv.gz").report
+        val f = WheelDriveAnalysis.evaluate(
+            WheelDrive(r.faults, r.fastKm, r.recordedS, rlRr = r.rlRrStraight, tooShort = r.tooShort(), ringResult = r.ringResult(), ring = r.ring(RL), cleared = true, codes = listOf("C1207" to "Status F8")),
+        )
+        println(f.joinToString("\n") { it.text() })
+        rule.runOnUiThread { rule.activity.setContent { ObdTheme { Column(Modifier.background(Palette.bg).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) { Results(f) {} } } } }
+        rule.waitForIdle()
+        for (t in listOf("RL fault reproduced at 52 km/h; the RL ring has an uneven gap", "Tone ring cracked", "Rear left axle shaft with ring: 49600-2M400 (manual)", "Verify")) rule.onNodeWithText(t, substring = true).assertIsDisplayed()
+        shot("w-real-fault")
     }
 
     /** C1207: the checklist, clearing and the drive are 3 taps from the car page, and Finish. */

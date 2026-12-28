@@ -218,7 +218,8 @@ private fun SinceClearing(scan: DiagnosticsController.Scan, ecus: List<Ecu>, onF
     Row(Modifier.fillMaxWidth().padding(top = 8.dp).clip(RoundedCornerShape(10.dp)).background(Palette.card).padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f).padding(vertical = 8.dp)) {
             Text(
-                "Cleared ${clock(c.timeMs)}: " + when {
+                // Which ones: another ECU may have refused, and that must not read as if all were cleared.
+                "${if (c.entries.size > 2) "${c.entries.size} ECUs" else c.entries.joinToString(" and ") { it.label }} cleared ${clock(c.timeMs)}: " + when {
                     r.back.isNotEmpty() -> "${list(r.back)} came back"
                     r.checkedAt == null -> "not read since"
                     else -> "nothing came back so far"

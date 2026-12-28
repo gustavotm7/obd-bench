@@ -164,7 +164,7 @@ class WheelSensorWorkflow(private val wheels: WheelMonitor, private val abs: Abs
             WheelDrive(
                 faults = r?.faults.orEmpty().drop(onsetsAtStart), fastKm = km95(end),
                 recordedS = (r?.recordedS ?: 0.0) - (before?.recordedS ?: 0.0), missedS = (r?.missedS ?: 0.0) - (before?.missedS ?: 0.0),
-                rlRr = r?.rlRrStraight, endedBy = if (wheels.isRunning) null else end.error, tooShort = r?.tooShort(), ringResult = r?.ringResult(), ringDetail = r?.ringDetail().orEmpty(), setup = setup(), ringHealthy = r?.ring(RL)?.shape == RingProfile.Shape.FLAT,
+                rlRr = r?.rlRrStraight, endedBy = if (wheels.isRunning) null else end.error, tooShort = r?.tooShort(), ringResult = r?.ringResult(), ring = r?.ring(RL), setup = setup(),
                 cleared = cleared, codes = abs.read(), problems = problems,
             ),
         )

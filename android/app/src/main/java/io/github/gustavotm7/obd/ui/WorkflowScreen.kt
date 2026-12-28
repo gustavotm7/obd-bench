@@ -95,7 +95,7 @@ fun WorkflowScreen(wf: Workflow, tool: Tool, onClose: () -> Unit, onRestart: () 
                 BarButton("Done", onClose, main = true)
                 BarButton("Run again", onRestart)
                 if (findings != null) BarButton("Share", {
-                    val text = wf.title + "\n" + findings.joinToString("\n") { "[${sevLabel(it.severity)}] ${it.title}" + if (it.detail.isNotEmpty()) "\n    ${it.detail}" else "" }
+                    val text = wf.title + "\n" + findings.joinToString("\n") { "[${sevLabel(it.severity)}] ${it.text()}" }
                     onShare(text)
                 })
             }
@@ -184,19 +184,6 @@ private fun StepList(names: List<String>, results: Map<Int, String>, current: In
             Text(results[i] ?: if (i < current) "skipped" else "", style = Mono.copy(fontSize = 15.sp), color = if (done) Palette.ink else Palette.muted)
         }
     }
-}
-
-@Composable
-private fun Results(findings: List<Finding>, compared: @Composable () -> Unit) {
-    findings.firstOrNull()?.let { v ->
-        SectionCard {
-            Text(sevLabel(v.severity).uppercase(), color = sevColor(v.severity), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
-            Text(v.title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
-            if (v.detail.isNotEmpty()) Text(v.detail, style = MaterialTheme.typography.bodyMedium)
-        }
-    }
-    compared()
-    findings.drop(1).forEach { FindingRow(it) }
 }
 
 @Composable

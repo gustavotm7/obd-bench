@@ -74,7 +74,7 @@ class Dec22Test {
         near(listOf(304.1, 272.9, 318.3, 372.1, 314.8, 313.6), since.map { it.turns - it.estimated }, 3.0)
         near(listOf(5.0, 87.0, 17.0, 3.0, 2.0, 2.0), since.map { it.estimated }, 3.0)
         near(listOf(19.5, 23.2, 21.0, 23.6, 33.0, 33.7), since.map { it.seconds }, 0.3)
-        assertTrue("${r.sameTurns()}", r.sameTurns()!!.startsWith("The faults come after a similar number of wheel turns"))
+        assertTrue("${r.sameTurns()}", r.sameTurns()!!.startsWith("Faults after a similar number of wheel turns"))
     }
 
     /**
@@ -95,6 +95,24 @@ class Dec22Test {
         assertEquals(2.0, r.fastS, 1.5)
         assertTrue(r.verdict(), r.verdict().startsWith("No fault this drive, but the RL ring has an uneven gap. Not fixed. RL/RR on straights 1.000. Too short to judge the fault: only "))
         assertTrue(r.verdict(), " s above 95 km/h" in r.verdict() && "OK" !in r.verdict())
+    }
+
+    /** The C1207 test of 28 December: a fault at only 52 km/h, after 1.9 km that never went above 76. No highway is needed for it. */
+    @Test fun aFaultInTown() {
+        val a = Recorded.analyse("genesis_20261228_174721.csv.gz")
+        val r = a.report
+        println(r.toText())
+        assertEquals(6798, r.frames)
+        assertEquals(a.events.map { it.message }.toString(), 1, r.faults.size + r.stalls.sum() + r.deviations)
+        val f = r.faults.single()
+        assertEquals(RL, f.wheel)
+        assertEquals(51.8, f.speedKmh!!, 1.0)
+        assertEquals(76.4, r.maxKmh, 1.0)
+        assertEquals("since the clear", 951.0, f.since!!.turns, 4.0)
+        assertTrue(f.since!!.clear)
+        assertEquals(0.86, kotlin.math.abs(r.ring(RL)!!.step), 0.04)
+        assertEquals("the RL ring has an uneven gap", r.ringResult())
+        assertTrue(r.verdict(), r.verdict().startsWith("RL 1 fault(s) at 52 km/h"))
     }
 
     /** What the owner noted about the three drives is in the logs. */
@@ -123,7 +141,7 @@ class Dec22Test {
             assertEquals(name, "the RL ring has an uneven gap", r.ringResult())
             // Step / 2 × 5.5 mm: the owner reckons roughly 2.5 mm.
             assertEquals(name, 2.4, rl.extraGapMm!!, 0.55)
-            assertTrue(r.ringDetail()!!, "RL: one sharp step of " in r.ringDetail()!! && "by roughly 2." in r.ringDetail()!!.replace("roughly 1.9", "roughly 2.") && "(± 0.5 mm)" in r.ringDetail()!! && "neither the sensor nor a spacer causes it" in r.ringDetail()!!)
+            assertTrue(r.ringDetail()!!, Regex("RL: one gap between two teeth is wider than the rest, by about [12]\\.\\d mm \\(± 0\\.5\\)\\. Step 0\\.\\d\\d pulses in every turn, other wheels ≤ 0\\.\\d\\d\\.").matches(r.ringDetail()!!))
         }
     }
 

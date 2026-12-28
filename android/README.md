@@ -155,6 +155,28 @@ app/src/main/java/io/github/gustavotm7/obd/
 
 ## Changelog
 
+### Results that lead to the repair
+
+The owner's rule after the first real C1207 test: the data backs up a possible explanation, the result leads to the next test or the part. As in workshop
+software, short and without a lecture.
+
+- Every guided test ends with: the finding, a table of **measured against limit**, the **probable causes in the order to check them**, each with **test** and
+  **repair**, and how to **verify** it. What is ruled out gets one line with a tick; the rest is behind "Details".
+- Cheap checks come before expensive parts: before the catalyst the exhaust leak and the misfire, before the alternator belt and cables, the ABS module last.
+- With a bad tone ring the ring is the cause, never sensor, spacer or air gap. Without one: air gap (as measured in the setup), ring, bearing, wiring, ABS.
+- Drive reports and analysed drives show the same causes. Share sends all of it as text.
+- The limits are common workshop rules (load test half the CCA for 15 s, cable drop 0.5 V, about 50 mA at rest, compression within 10 %). The manual of the car comes first.
+- In the code: `Finding` has `facts`, `causes` and `verify`. A test makes sure that a problem has a next step, and that the texts stay short.
+
+### Clearing codes says what happened
+
+From the car, 2026-12-28: the engine did not clear while it was running, and the app said "did not confirm" above a green "Cleared 17:52: nothing came back so
+far", which was about the ABS.
+
+- With the engine running it says so, and what to do: engine off, ignition on, clear again. A refusal with a reason is named.
+- The line about what came back names the ECU: "ABS / ESC cleared 17:52: …".
+- P050A to P050E (cold start) have their descriptions.
+
 ### The history of a car
 
 What is normal differs from car to car. So the guided tests now keep their numbers, and each new result stands beside those from before.

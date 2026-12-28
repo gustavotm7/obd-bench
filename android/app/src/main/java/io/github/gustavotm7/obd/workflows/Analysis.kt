@@ -1,13 +1,40 @@
 package io.github.gustavotm7.obd.workflows
 
 import io.github.gustavotm7.obd.obd.ObdService
+import io.github.gustavotm7.obd.util.shown
+import java.util.Locale
 import kotlin.math.abs
 
 /** In display order, least important first: results are sorted most important first. */
 enum class Severity { INFO, OK, WARN, BAD }
 
-/** One conclusion of a workflow. */
-data class Finding(val severity: Severity, val title: String, val detail: String = "")
+/** A measured value beside its limit. [ok]: within it; null where there is no limit. */
+data class Fact(val name: String, val value: String, val spec: String = "", val ok: Boolean? = null)
+
+/** What may be behind a result: how to confirm it, and the repair. */
+data class Cause(val name: String, val test: String, val repair: String = "")
+
+/**
+ * One conclusion of a workflow, laid out as in a workshop's fault finding: the result, what backs it up, the probable
+ * causes in the order to check them, and how to verify the repair. Short: names, values and actions, no lecture.
+ */
+data class Finding(
+    val severity: Severity, val title: String,
+    /** One line at most. */
+    val detail: String = "",
+    val facts: List<Fact> = emptyList(),
+    val causes: List<Cause> = emptyList(),
+    val verify: String = "",
+) {
+    /** For sharing. */
+    fun text(): String = (
+        listOf(title, detail).filter { it.isNotEmpty() } +
+            facts.map { f -> "${f.name}: ${f.value}" + if (f.spec.isEmpty()) "" else " (spec ${f.spec})" } +
+            (if (causes.isEmpty()) emptyList() else listOf("Probable causes:")) +
+            causes.flatMapIndexed { i, c -> listOfNotNull("${i + 1}. ${c.name}", "   Test: ${c.test}", c.repair.takeIf { it.isNotEmpty() }?.let { "   Repair: $it" }) } +
+            (if (verify.isEmpty()) emptyList() else listOf("Verify: $verify"))
+        ).joinToString("\n    ")
+}
 
 /** Worst severity first: the verdict is the first finding. */
 fun List<Finding>.sorted(): List<Finding> = sortedByDescending { it.severity.ordinal }
@@ -17,37 +44,67 @@ fun List<Finding>.sorted(): List<Finding> = sortedByDescending { it.severity.ord
  * usual workshop rules for a 12 V lead-acid battery at about 20 °C.
  */
 object BatteryAnalysis {
+    private const val LOAD_TEST = "Load test after a full charge: half the CCA for 15 s"
+    private fun loadTest() = "$LOAD_TEST, ≥ 9.6 V at ${shown(20.0, "°C")}"
+
+    private fun flat() = listOf(
+        Cause("Battery discharged", "Charge fully, let it rest 2 h, repeat"),
+        Cause("Battery worn, or a failed cell", loadTest(), "Battery"),
+        Cause("Drain with the car off", "Current at the negative post once all ECUs sleep: about 50 mA or less", "The circuit that draws it (pull fuses one by one)"),
+    )
+    private fun weakCrank() = listOf(
+        Cause("Battery weak", loadTest(), "Battery"),
+        Cause("Resistance in cables or ground", "Voltage drop while cranking, positive and ground side together: ≤ 0.5 V", "Clean or replace posts, cables, engine ground"),
+        Cause("Starter draws too much", "Clamp meter while cranking, against the spec", "Starter"),
+    )
+    private val notCharging = listOf(
+        Cause("Belt slipping", "Belt and tensioner, with loads on", "Belt, tensioner"),
+        Cause("Resistance in the charging cable or ground", "Voltage drop under full load, B+ to battery + and case to battery −, together: ≤ 0.5 V", "Clean or replace the cable, renew the ground"),
+        Cause("Alternator or regulator", "Multimeter at B+ at 2,000 rpm: below 13.5 V", "Alternator"),
+    )
+    private val overcharging = listOf(
+        Cause("Voltage regulator", "Multimeter at the battery posts: still above 15 V", "Alternator with regulator"),
+        Cause("Sense wire or ground", "Voltage drop to the battery posts: close to 0 V", "The wire or its connector"),
+    )
+
     fun evaluate(rest: Double?, crankMin: Double?, idle: Double?, loaded: Double?, supply: ObdService.Supply? = null): List<Finding> {
         val out = mutableListOf<Finding>()
-        rest?.let {
-            out += when {
-                it >= 12.6 -> Finding(Severity.OK, "Resting ${f2(it)} V: fully charged")
-                it >= 12.4 -> Finding(Severity.INFO, "Resting ${f2(it)} V: about 75 % charged")
-                it >= 12.0 -> Finding(Severity.WARN, "Resting ${f2(it)} V: about 50 % charged", "Charge the battery and retest before judging it.")
-                else -> Finding(Severity.BAD, "Resting ${f2(it)} V: discharged", "Below 12.0 V the battery is flat or has a failed cell.")
-            }
-        }
-        crankMin?.let {
-            out += when {
-                it >= 10.0 -> Finding(Severity.OK, "Cranking minimum ${f2(it)} V")
-                it >= 9.6 -> Finding(Severity.WARN, "Cranking minimum ${f2(it)} V: marginal", "Healthy batteries stay above 10 V while cranking.")
-                else -> Finding(Severity.BAD, "Cranking minimum ${f2(it)} V: weak", "Below 9.6 V: weak battery, poor connections, or a starter drawing too much current.")
-            }
-        }
+        val drop = if (idle != null && loaded != null) idle - loaded else null
+        val low = (idle ?: 99.0) < 13.5 || (loaded ?: 99.0) < 13.0
+        val after = "Retest once the charging fault is repaired."
+        // The charging comes first: a battery that is not charged is flat, whatever it is worth.
         idle?.let {
             out += when {
-                it > 15.0 -> Finding(Severity.BAD, "Charging ${f2(it)} V: too high", "Over 15 V: regulator fault, overcharging.")
+                it > 15.0 -> Finding(Severity.BAD, "Charging ${f2(it)} V: too high", causes = overcharging)
                 it >= 13.5 -> Finding(Severity.OK, "Charging ${f2(it)} V at idle")
-                it >= 13.0 -> Finding(Severity.WARN, "Charging ${f2(it)} V at idle: low", "Expected 13.5–14.8 V. Check the alternator, belt and connections.")
-                else -> Finding(Severity.BAD, "Charging ${f2(it)} V at idle: not charging", "The alternator is not charging.")
+                it >= 13.0 -> Finding(Severity.WARN, "Charging ${f2(it)} V at idle: low", causes = notCharging)
+                else -> Finding(Severity.BAD, "Charging ${f2(it)} V at idle: not charging", causes = notCharging)
             }
         }
         if (loaded != null) {
-            val drop = if (idle != null) idle - loaded else null
+            val causes = if ((idle ?: 99.0) < 13.5) emptyList() else notCharging
             out += when {
-                loaded < 13.0 -> Finding(Severity.BAD, "Charging ${f2(loaded)} V with loads on: low", "The alternator cannot hold the electrical load.")
-                drop != null && drop > 0.5 -> Finding(Severity.WARN, "Loads pull charging down ${f2(drop)} V", "More than 0.5 V: a weak alternator or a slipping belt.")
+                loaded < 13.0 -> Finding(Severity.BAD, "Charging ${f2(loaded)} V with loads on: low", causes = causes)
+                drop != null && drop > 0.5 -> Finding(Severity.WARN, "Loads pull charging down ${f2(drop)} V", causes = causes)
                 else -> Finding(Severity.OK, "Charging ${f2(loaded)} V with loads on")
+            }
+        }
+        crankMin?.let {
+            val causes = if (low) emptyList() else weakCrank()
+            out += when {
+                it >= 10.0 -> Finding(Severity.OK, "Cranking minimum ${f2(it)} V")
+                it >= 9.6 -> Finding(Severity.WARN, "Cranking minimum ${f2(it)} V: marginal", if (low) after else "", causes = causes)
+                else -> Finding(Severity.BAD, "Cranking minimum ${f2(it)} V: weak", if (low) after else "", causes = causes)
+            }
+        }
+        rest?.let {
+            // A weak crank has the battery among its causes already.
+            val causes = if (low || (crankMin ?: 99.0) < 10.0) emptyList() else flat()
+            out += when {
+                it >= 12.6 -> Finding(Severity.OK, "Resting ${f2(it)} V: fully charged")
+                it >= 12.4 -> Finding(Severity.INFO, "Resting ${f2(it)} V: about 75 % charged")
+                it >= 12.0 -> Finding(Severity.WARN, "Resting ${f2(it)} V: about 50 % charged", if (low) after else "", causes = causes)
+                else -> Finding(Severity.BAD, "Resting ${f2(it)} V: discharged", if (low) after else "", causes = causes)
             }
         }
         if (out.isNotEmpty() && out.all { it.severity == Severity.OK || it.severity == Severity.INFO }) {
@@ -55,18 +112,31 @@ object BatteryAnalysis {
             out.add(0, Finding(Severity.OK, if (all) "Battery and charging are fine" else "No problem in what was measured"))
         }
         out += when {
-            supply == null -> Finding(Severity.INFO, "Measured at the OBD socket by the adapter", "Compare once with a multimeter on the battery posts: cheap adapters can read up to 1 V off.")
+            supply == null -> Finding(Severity.INFO, "Measured at the OBD socket by the adapter", "Not checked against the engine computer. Compare once with a multimeter at the battery posts.")
             supply.lacking > 0 -> Finding(
                 Severity.INFO, "The adapter reads ${f1(supply.lacking)} V too low: corrected",
-                "It says ${f1(supply.adapter)} V where the engine computer measures ${f1(supply.ecu)} V, and that cannot be more than the battery has.",
+                "Adapter ${f1(supply.adapter)} V, engine computer ${f1(supply.ecu)} V.",
             )
             supply.adapter - supply.ecu > 0.5 -> Finding(
                 Severity.WARN, "The adapter and the engine computer differ by ${f1(supply.adapter - supply.ecu)} V",
-                "The adapter says ${f1(supply.adapter)} V, the computer ${f1(supply.ecu)} V. Measure at the battery posts: either the adapter reads too high, or the computer's supply has a bad connection.",
+                "Adapter ${f1(supply.adapter)} V, engine computer ${f1(supply.ecu)} V.",
+                causes = listOf(
+                    Cause("Adapter reads too high", "Multimeter at the battery posts"),
+                    Cause("Supply or ground of the engine computer", "Voltage drop from the battery posts to its plug", "Connector, fuse contact, ground"),
+                ),
             )
             else -> Finding(Severity.INFO, "Measured at the OBD socket; the engine computer agrees", "Adapter ${f1(supply.adapter)} V, computer ${f1(supply.ecu)} V.")
         }
-        return out.sorted()
+        val facts = listOfNotNull(
+            rest?.let { Fact("At rest", "${f2(it)} V", "≥ 12.4 V", it >= 12.4) },
+            crankMin?.let { Fact("Cranking, lowest", "${f2(it)} V", "≥ 10 V", it >= 10.0) },
+            idle?.let { Fact("Charging, idle", "${f2(it)} V", "13.5–15 V", it in 13.5..15.0) },
+            loaded?.let { Fact("Charging, loads on", "${f2(it)} V", "≥ 13 V", it >= 13.0 && (drop ?: 0.0) <= 0.5) },
+        )
+        return out.sorted().mapIndexed { i, f ->
+            // What is in order stands in the table already.
+            if (i == 0) f.copy(facts = facts, verify = if (f.causes.isEmpty()) "" else "Repeat this test") else if (f.severity == Severity.OK) f.copy(severity = Severity.INFO) else f
+        }
     }
 }
 
@@ -90,26 +160,35 @@ object TrimAnalysis {
         if (idle == null || cruise == null) return out.sorted()
         val i = idle.total
         val c = cruise.total
+        val facts = listOf(Fact("Idle, total", "%+.1f %%".format(Locale.US, i), "±10 %", abs(i) <= LIMIT), Fact("2,500 rpm, total", "%+.1f %%".format(Locale.US, c), "±10 %", abs(c) <= LIMIT))
+        fun bad(title: String, vararg causes: Cause) = Finding(Severity.BAD, title, facts = facts, causes = causes.toList(), verify = "Clear the codes, repeat: both within ±10 %")
         out += when {
-            abs(i) <= LIMIT && abs(c) <= LIMIT -> Finding(Severity.OK, "Fuel trims normal", "Both within ±10 %.")
-            i > LIMIT && c < i - 5 -> Finding(
-                Severity.BAD, "Lean at idle, better at 2,500 rpm: unmetered air",
-                "Typical of a vacuum leak, which matters most at idle. Smoke-test the intake: PCV hoses, brake booster line, " +
-                    "intake gaskets, and on a turbo engine the diverter/blow-off valve and charge pipes.",
+            abs(i) <= LIMIT && abs(c) <= LIMIT -> Finding(Severity.OK, "Fuel trims normal", facts = facts)
+            i > LIMIT && c < i - 5 -> bad(
+                "Lean at idle, better at 2,500 rpm: unmetered air",
+                Cause("Vacuum leak", "Smoke test: intake gaskets, PCV hose and valve, brake booster hose", "The hose or gasket that leaks"),
+                Cause("Turbo: diverter or blow-off valve, charge pipe", "Pressure test from the turbo inlet", "Valve, coupler or clamp"),
+                Cause("Purge valve stuck open", "Pinch its hose at idle: the trim drops", "Purge valve"),
             )
-            i > LIMIT && c > LIMIT -> Finding(
-                Severity.BAD, "Lean at idle and at 2,500 rpm: fuel delivery or MAF",
-                "Lean everywhere points to low fuel pressure (pump, filter, regulator), restricted injectors, or a MAF reading low.",
+            i > LIMIT && c > LIMIT -> bad(
+                "Lean at idle and at 2,500 rpm: fuel delivery or MAF",
+                Cause("Fuel pressure too low", "Fuel pressure at idle and under load, against the spec", "Pump, filter or regulator"),
+                Cause("MAF reads too low", "Air filter and ducts, clean the MAF, repeat", "MAF sensor"),
+                Cause("Injectors restricted", "Balance or flow test", "Clean or replace the injectors"),
             )
-            c > LIMIT -> Finding(
-                Severity.BAD, "Lean mainly under load: fuel supply",
-                "Check fuel pressure under load and the fuel pump; a dirty MAF can also read low at higher flow.",
+            c > LIMIT -> bad(
+                "Lean mainly under load: fuel supply",
+                Cause("Fuel pump or filter", "Fuel pressure on a road test: must hold under load", "Pump, filter"),
+                Cause("MAF reads too low at high flow", "Clean the MAF, repeat", "MAF sensor"),
             )
-            i < -LIMIT || c < -LIMIT -> Finding(
-                Severity.BAD, "Rich: the ECU is removing fuel",
-                "Check for a leaking injector, high fuel pressure, a purge valve stuck open, a MAF reading high, or a slow O2 sensor.",
+            i < -LIMIT || c < -LIMIT -> bad(
+                "Rich: the ECU is removing fuel",
+                Cause("Injector leaks", "Fuel pressure must hold after switching off; look for a wet plug", "Injector"),
+                Cause("Purge valve stuck open", "Pinch its hose at idle: the trim returns to normal", "Purge valve"),
+                Cause("Fuel pressure too high", "Fuel pressure against the spec", "Regulator, return line"),
+                Cause("MAF or front O2 sensor", "Clean the MAF; Catalyst / O2 test for the sensor", "The sensor that is off"),
             )
-            else -> Finding(Severity.WARN, "Trims slightly outside ±10 %", "Recheck after a longer warm-up.")
+            else -> Finding(Severity.WARN, "Trims slightly outside ±10 %", "Repeat with the engine fully warm.", facts)
         }
         return out.sorted()
     }
@@ -174,12 +253,37 @@ object MisfireAnalysis {
         } else {
             out += Finding(Severity.INFO, "Counts this cycle: " + counts.joinToString("  ") { "#${it.cylinder} ${it.current ?: "–"}" })
             val w = worst(counts)
-            out += if (w != null) Finding(Severity.BAD, "Cylinder ${w.cylinder} misfires (${w.current} this cycle)")
-            else if (counts.any { (it.current ?: 0) > 0 }) Finding(Severity.WARN, "Misfires spread over several cylinders", "Points to something common: fuel pressure, vacuum leak, ignition supply, or a mechanical cause.")
+            out += if (w != null) Finding(
+                Severity.BAD, "Cylinder ${w.cylinder} misfires (${w.current} this cycle)", facts = facts(counts),
+                causes = listOf(
+                    Cause("Ignition coil", "Move it to another cylinder and repeat: the misfire follows", "Coil"),
+                    Cause("Spark plug", "Swap it with another cylinder", "Plugs as a set"),
+                ) + inside(w.cylinder),
+                verify = CLEAN,
+            )
+            else if (counts.any { (it.current ?: 0) > 0 }) Finding(
+                Severity.WARN, "Misfires spread over several cylinders", facts = facts(counts),
+                causes = listOf(
+                    Cause("Vacuum leak or fuel pressure", "Fuel trims test", "By its result"),
+                    Cause("Spark plugs worn", "Condition and gap, all of them", "Plugs as a set"),
+                    Cause("Ignition supply or ground", "12 V and ground at the coils under load", "Relay, connector, ground"),
+                    Cause("Cam timing or compression", "Codes P0011 to P0017; compression of all cylinders", "By the result"),
+                ),
+            )
             else Finding(Severity.OK, "No misfires counted this cycle")
         }
         return out.sorted()
     }
+
+    private const val CLEAN = "Clear the codes, repeat: no counts at idle and on the road"
+
+    private fun facts(counts: List<MisfireCount>) = counts.map { Fact("Cylinder ${it.cylinder}", "${it.current ?: "–"}", "< 5", it.current?.let { n -> n < 5 }) }
+
+    /** What is left when the ignition is good. */
+    private fun inside(cylinder: Int) = listOf(
+        Cause("Injector #$cylinder", "Swap it, or check pulse and resistance", "Injector"),
+        Cause("Compression #$cylinder", "Compression within 10 % of the others; else leak-down test", "Valves, rings or head gasket, by where it leaks"),
+    )
 
     /** After moving the coil from [from] to [to]: did the misfire follow it? */
     fun evaluateSwap(from: Int, to: Int, after: List<MisfireCount>): List<Finding> {
@@ -187,13 +291,13 @@ object MisfireAnalysis {
         val atTo = after.firstOrNull { it.cylinder == to }?.current ?: 0
         val out = mutableListOf(Finding(Severity.INFO, "After the swap: #$from $atFrom, #$to $atTo"))
         out += when {
-            atTo >= 5 && atTo > 2 * atFrom -> Finding(Severity.BAD, "The misfire moved to #$to with the coil: replace the coil")
+            atTo >= 5 && atTo > 2 * atFrom -> Finding(Severity.BAD, "The misfire moved to #$to with the coil: replace the coil", causes = listOf(Cause("Ignition coil, now on #$to", "Confirmed by the swap", "Coil")), verify = CLEAN)
             atFrom >= 5 && atFrom > 2 * atTo -> Finding(
                 Severity.BAD, "The misfire stayed on #$from: not the coil",
-                "Next: swap the spark plug, then check the injector (swap or noid light) and compression on #$from.",
+                causes = listOf(Cause("Spark plug #$from", "Swap it with another cylinder", "Plugs as a set")) + inside(from), verify = CLEAN,
             )
             atFrom + atTo < 5 -> Finding(Severity.WARN, "Too few misfires to tell", "Run longer or drive under load, then check again.")
-            else -> Finding(Severity.WARN, "Misfires on both cylinders", "Inconclusive: check both coils and plugs.")
+            else -> Finding(Severity.WARN, "Misfires on both cylinders", causes = listOf(Cause("Coils and plugs of #$from and #$to", "Swap both with good ones", "What the misfire follows")))
         }
         return out.sorted()
     }

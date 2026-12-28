@@ -69,7 +69,9 @@ class CatalystTest {
         val n = judge(narrow(rear = copied))
         assertEquals(text(n), Severity.BAD, n.first().severity)
         assertTrue(text(n), n.first().title.startsWith("The catalyst is worn"))
-        assertTrue(text(n), n.first().detail.contains("Before replacing it"))
+        // The part comes last: what imitates a worn catalyst, or ruins the next one, is checked first.
+        assertEquals(listOf("Exhaust leak up to the rear sensor", "Misfire or wrong mixture", "Catalyst worn"), n.first().causes.map { it.name })
+        assertEquals(Fact("Rear signal against front", "90 %", "< 50 %", false), n.first().facts.single())
         val w = judge(wide(rear = trace(v = swinging())))
         assertTrue(text(w), w.first().title.startsWith("The catalyst is worn"))
         val ageing = judge(narrow(rear = trace(v = swinging(share = 0.6))))
@@ -110,7 +112,7 @@ class CatalystTest {
     @Test fun frontSensorFaults() {
         val open = judge(narrow(front = trace { 0.45 }, fp = trace(10.0) { 0.45 }))
         assertEquals(text(open), "The front sensor does not react", open.first().title)
-        assertTrue(text(open), open.first().detail.contains("broken wire"))
+        assertEquals(text(open), "Plug or wiring", open.first().causes.first().name)
         assertFalse("without a front sensor nothing is said about the catalyst", open.says("catalyst works") || open.says("catalyst is"))
         val slow = judge(narrow(front = trace(v = swinging(hz = 0.25))))
         assertTrue(text(slow), slow.says("The front sensor changes slowly"))
@@ -176,7 +178,7 @@ class CatalystTest {
         assertTrue(judge(narrow(), own = listOf(test(0x21, 72, 0, 75))).says("close to its limit"))
         assertTrue(judge(narrow(), own = listOf(test(0x21, 20, 0, 75))).says("The catalyst passed"))
         val heater = judge(narrow(), own = listOf(test(0x42, 40, 2, 12)))
-        assertTrue(text(heater), heater.first().title.contains("O2 sensor heater B1S2") && heater.first().detail.contains("fuse"))
+        assertTrue(text(heater), heater.first().title.contains("O2 sensor heater B1S2") && heater.first().causes.first().name.contains("fuse"))
         // All zero after a code clear: neither passed nor failed.
         val cleared = judge(narrow(), own = listOf(test(0x21, 0, 0, 0), test(0x01, 0, 0, 0)))
         assertTrue(text(cleared), cleared.says("has not tested the catalyst"))

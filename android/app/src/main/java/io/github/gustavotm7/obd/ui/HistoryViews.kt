@@ -75,11 +75,8 @@ fun ComparedCard(vm: MainViewModel, run: Run) {
     if (run !in st.history.runs || run.values.isEmpty()) return
     val c = st.history.compare(run)
     var noting by rememberSaveable { mutableStateOf(false) }
+    if (c == null) return Text("Kept as the first numbers of this car, for comparison.", color = Palette.muted, style = MaterialTheme.typography.bodySmall)
     SectionCard {
-        if (c == null) {
-            Text("Kept as the first numbers of this car. The next test is compared with them.", color = Palette.muted, style = MaterialTheme.typography.bodySmall)
-            return@SectionCard
-        }
         ComparedRow("", c.title(), "Now", Palette.muted)
         c.rows.forEach { r -> ComparedRow(r.measure.title, r.measure.text(r.before), r.measure.text(r.now), color(r.change), strong = r.change != Compared.Change.SAME) }
         if (c.rows.all { it.change == Compared.Change.SAME }) Text("No change beyond the usual scatter.", Modifier.padding(top = 4.dp), color = Palette.muted, style = MaterialTheme.typography.bodySmall)

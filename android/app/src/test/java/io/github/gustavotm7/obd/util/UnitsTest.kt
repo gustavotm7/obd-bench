@@ -1,5 +1,6 @@
 package io.github.gustavotm7.obd.util
 
+import io.github.gustavotm7.obd.workflows.Severity
 import io.github.gustavotm7.obd.obd.MonitorTests
 import io.github.gustavotm7.obd.report.Inspection
 import io.github.gustavotm7.obd.report.InspectionData
@@ -74,7 +75,13 @@ class UnitsTest {
     @Test fun noAnalysisForgetsAUnit() {
         Units.current = Units.US
         val texts = mutableListOf<String>()
-        fun add(f: List<Finding>) { f.forEach { texts += it.title; texts += it.detail } }
+        fun add(f: List<Finding>, test: Boolean = true) = f.forEach {
+            texts += listOf(it.title, it.detail, it.text())
+            if (!test) return@forEach
+            // A problem that a test finds comes with the next step, and in a few words.
+            if (it.severity == Severity.BAD) assertTrue(it.title, it.causes.isNotEmpty())
+            assertTrue(it.text(), it.title.length <= 80 && it.detail.length <= 120 && it.causes.all { c -> c.name.length <= 50 && c.test.length in 1..125 && c.repair.length <= 80 })
+        }
 
         val cold = KoeoReadings(0.0, 12.0, 13.0, 12.0, 101.0, 101.0, 15.0, 0.2)
         for (r in listOf(cold, cold.copy(map = 94.0), cold.copy(baro = null), cold.copy(iat = 31.0), cold.copy(iat = 31.0, ambient = null), cold.copy(ect = -40.0), cold.copy(ect = 85.0))) add(SensorSanity.evaluate(r))
@@ -109,7 +116,7 @@ class UnitsTest {
             InspectionData(dashKm = 30, distanceSinceClearKm = 42, distanceWithMilKm = 55), InspectionData(dashKm = 98_000, info = VehicleInfo(null, null, 121_000.0), distanceSinceClearKm = 65_535),
             InspectionData(dashKm = 85_000, info = VehicleInfo(null, null, 85_020.0), distanceSinceClearKm = 8_650), InspectionData(info = VehicleInfo(null, null, 85_020.0)),
             InspectionData(dashKm = 2_000, monitors = iupr), InspectionData(distanceSinceClearKm = 5_000, monitors = MonitorTests.Report(iupr = MonitorTests.Iupr(3, 3, emptyList()))),
-        )) add(Inspection.evaluate(d))
+        )) add(Inspection.evaluate(d), test = false)
         assertTrue(texts.toString(), texts.any { it.startsWith("Impossible: 26 mi since codes were cleared, but 19 mi on the dash") })
         assertTrue(texts.toString(), "Codes last cleared 40,722 mi or more ago" in texts)
 

@@ -749,19 +749,39 @@ class ObdService(
      * Clears OBD-II codes (mode 04) in every ECU, or only in the one that listens on [request]. The
      * caller must have asked the user to confirm.
      */
-    suspend fun clearCodes(request: String? = null): Boolean = withAdapter {
-        try {
-            if (request != null) requestHeader(request).forEach { exec(it) }
-            // Erasing takes longer than reading: wait as long as the adapter can, about a second.
-            for (c in listOf("ATAT0", "ATSTFF")) exec(c)
-            message(exec("04", 5000), if (request != null) replyIdFor(request) else ecu)?.firstOrNull() == 0x44
-        } finally {
-            withContext(NonCancellable) {
-                if (request != null) exec(functionalHeader)
-                for (c in listOf("ATAT1", replyWait())) exec(c)
+    suspend fun clearCodes(request: String? = null): Boolean = clear(request) == null
+
+    /** The same, but it says why it did not work; null if it did. */
+    suspend fun clear(request: String? = null): String? {
+        val reply = withAdapter {
+            try {
+                if (request != null) requestHeader(request).forEach { exec(it) }
+                // Erasing takes longer than reading: wait as long as the adapter can, about a second.
+                for (c in listOf("ATAT0", "ATSTFF")) exec(c)
+                message(exec("04", 5000), if (request != null) replyIdFor(request) else ecu)
+            } finally {
+                withContext(NonCancellable) {
+                    if (request != null) exec(functionalHeader)
+                    for (c in listOf("ATAT1", replyWait())) exec(c)
+                }
             }
         }
-    }.also { log("clear_codes", (request ?: "all") + if (it) " cleared" else " not confirmed") }
+        val why = if (reply?.firstOrNull() == 0x44) null else whyNot(reply)
+        log("clear_codes", (request ?: "all") + if (why == null) " cleared" else " not confirmed: $why")
+        return why
+    }
+
+    private suspend fun whyNot(reply: List<Int>?): String {
+        val rpm = try { readLive(listOf(0x0C))[0x0C]?.value } catch (_: IOException) { null }
+        val code = reply?.takeIf { it.size >= 3 && it[0] == 0x7F && it[1] == 0x04 }?.get(2)
+        return when {
+            // Many engines clear only while they stand, and seldom say so.
+            rpm != null && rpm > 400 -> "the engine is running. Switch it off, leave the ignition on, and clear again"
+            code == 0x22 -> "refused, the conditions are not right. Ignition on, engine off"
+            code != null -> "refused (reason %02X)".format(code)
+            else -> "did not confirm"
+        }
+    }
 
     suspend fun freezeFrame(): FreezeFrame = freezeFrames().firstOrNull() ?: FreezeFrame(null, emptyList())
 

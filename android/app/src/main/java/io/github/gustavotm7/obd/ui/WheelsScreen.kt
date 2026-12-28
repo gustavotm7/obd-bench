@@ -1,5 +1,7 @@
 package io.github.gustavotm7.obd.ui
 
+import io.github.gustavotm7.obd.workflows.WheelDriveAnalysis
+import io.github.gustavotm7.obd.wheels.Setup
 import io.github.gustavotm7.obd.control.WorkflowId
 import java.io.File
 import io.github.gustavotm7.obd.wheels.DriveReport
@@ -331,13 +333,14 @@ fun RingLines(lines: List<Triple<String, Color, RingProfile>>) {
 
 /** The result of a drive: what it says, one turn of the wheels, and all numbers. */
 @Composable
-fun DriveReportCards(r: DriveReport, title: String, setup: @Composable () -> Unit = {}) {
+fun DriveReportCards(r: DriveReport, title: String, fitted: Setup, setup: @Composable () -> Unit = {}) {
     SectionCard {
         Label(title)
         setup()
         Text(r.verdict(), style = MaterialTheme.typography.titleMedium)
         listOfNotNull(r.ringDetail(), r.sameTurns()).forEach { Text(it, Modifier.padding(top = 6.dp), color = Palette.warn, style = MaterialTheme.typography.bodyMedium) }
     }
+    if (r.ringResult() != null || r.faults.any { it.wheel == RL }) SectionCard { CauseList(WheelDriveAnalysis.causes(r.ring(RL), fitted), WheelDriveAnalysis.verify) }
     r.rings?.let { SectionCard { RingChart(it) } }
     SectionCard {
         r.lines().forEach { (k, v) ->
@@ -370,7 +373,7 @@ private fun ReportView(vm: MainViewModel, st: WheelState, onBack: () -> Unit) {
             Text("No drive yet.", color = Palette.muted)
             return@Column
         }
-        DriveReportCards(r, if (st.running) "Drive report (live)" else "Drive report")
+        DriveReportCards(r, if (st.running) "Drive report (live)" else "Drive report", vm.setup.collectAsStateWithLifecycle().value)
         if (!st.running) history.history.of(WorkflowId.WHEEL_SENSOR).firstOrNull { it.timeMs == r.startWallMs }?.let { ComparedCard(vm, it) }
         Text(
             "Straight / turn: FL and FR over 2 s at ≥ ${shown(20.0, "km/h")}; within 1 % is a straight. " +

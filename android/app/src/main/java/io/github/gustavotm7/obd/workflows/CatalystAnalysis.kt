@@ -72,6 +72,7 @@ object CatalystAnalysis {
     private const val FRONT_CHANGES = 8
     private const val REACTS_V = 0.2
     private const val REACTS_LAMBDA = 0.03
+    private const val DONE = "Clear the codes, repeat; then the ECU's own test must pass (Readiness)"
 
     /** Slower than this, changes are missed. */
     private const val MIN_RATE = 3.0
@@ -79,7 +80,16 @@ object CatalystAnalysis {
     /** A sensor may change six times a second. Read less often than that, a quick one looks slow. */
     private const val SURE_RATE = 7.0
 
-    private const val BEFORE_REPLACING = " Before replacing it: no misfire codes, no exhaust leak up to the rear sensor, normal fuel trims. They imitate a worn catalyst, or ruin the next one."
+    private val catalystCauses = listOf(
+        Cause("Exhaust leak up to the rear sensor", "Smoke test or cold start: joints, flex pipe, sensor threads", "Gasket or pipe"),
+        Cause("Misfire or wrong mixture", "Misfire and Fuel trims tests", "Before the catalyst: it would ruin the new one too"),
+        Cause("Catalyst worn", "The two above are fine", "Catalytic converter"),
+    )
+    private fun sensorCauses(which: String) = listOf(
+        Cause("Plug or wiring", "Signal and ground at the plug, wiggle test", "Connector, wire"),
+        Cause("Heater", "Its fuse; resistance at the plug: a few ohms", "Fuse, or the sensor"),
+        Cause("$which O2 sensor", "The two above are fine", "Sensor"),
+    )
 
     /** [closedLoop]: whether the ECU was controlling the mixture; null if the car does not say. */
     fun evaluate(banks: List<BankO2>, own: List<MonitorTests.Test>, closedLoop: Boolean?): List<Finding> {
@@ -113,27 +123,32 @@ object CatalystAnalysis {
         val s = b.front ?: return null
         val moved = moved(s, b.frontPress, if (b.wideFront) REACTS_LAMBDA else REACTS_V)
         if (b.wideFront) return when {
-            moved != null && moved < REACTS_LAMBDA -> Finding(Severity.BAD, "The front sensor does not react", "Lambda stayed at ${f2(s.mean)} while the throttle was pressed. Check its plug and wiring, then the sensor.")
+            moved != null && moved < REACTS_LAMBDA -> Finding(Severity.BAD, "The front sensor does not react", "Lambda stayed at ${f2(s.mean)} during the throttle presses.", causes = sensorCauses("Front"))
             closedLoop != false && s.mean !in 0.95..1.05 ->
-                Finding(Severity.WARN, "The front sensor reads lambda ${f2(s.mean)} at steady speed", "It should be about 1.00. Compare with the fuel trims: they show whether the mixture or the sensor is off.")
+                Finding(Severity.WARN, "The front sensor reads lambda ${f2(s.mean)} at steady speed", causes = listOf(
+                    Cause("Mixture", "Fuel trims test: outside ±10 %", "By its result"),
+                    Cause("Front O2 sensor", "Trims are fine", "Sensor"),
+                ))
             else -> Finding(Severity.OK, "The front sensor works", "Lambda ${f2(s.mean)} at steady speed" + (b.frontPress?.let { ", ${f2(it.min)} to ${f2(it.max)} during the throttle presses." } ?: "."))
         }
         val often = "It changed ${f0(s.changes)} times between lean and rich in 10 seconds."
         return when {
             moved != null && moved < REACTS_V -> Finding(
-                Severity.BAD, "The front sensor does not react",
-                "It stays at ${f2(s.mean)} V. " + when {
-                    s.mean < 0.2 -> "Always lean: an exhaust leak in front of it, or the sensor."
-                    s.mean > 0.6 -> "Always rich: the mixture, or the sensor."
-                    else -> "That is what the ECU shows with a broken wire or a cold sensor: check the plug and the heater fuse."
-                },
+                Severity.BAD, "The front sensor does not react", "It stays at ${f2(s.mean)} V.",
+                causes = when {
+                    s.mean < 0.2 -> listOf(Cause("Exhaust leak in front of it", "Smoke test: manifold, joints", "Gasket or pipe"))
+                    s.mean > 0.6 -> listOf(Cause("Mixture too rich", "Fuel trims test", "By its result"))
+                    else -> emptyList() // the voltage of an open circuit or a cold sensor
+                } + sensorCauses("Front"),
             )
             closedLoop == false -> null
             s.changes >= FRONT_CHANGES -> Finding(Severity.OK, "The front sensor works", often)
             s.rate < SURE_RATE -> Finding(Severity.INFO, "The front sensor was read too slowly to count its changes", "${f1(s.rate)} readings per second.")
             else -> Finding(
                 Severity.WARN, "The front sensor changes slowly",
-                "$often $FRONT_CHANGES or more is normal at 2,500 rpm. Some cars report a wide-band sensor this way; then it is in order.",
+                "Not a fault on cars that report a wide-band sensor this way.",
+                facts = listOf(Fact("Changes in 10 s", f0(s.changes), "≥ $FRONT_CHANGES", false)),
+                causes = listOf(Cause("Front O2 sensor aged", "No exhaust leak, trims normal", "Sensor")),
             )
         }
     }
@@ -144,16 +159,16 @@ object CatalystAnalysis {
         if (b.rearPress == null) return null
         val moved = moved(s, b.rearPress, REACTS_V)
             ?: return Finding(Severity.INFO, "The rear sensor was read too slowly to see whether it reacts", "${f1(b.rearPress.rate)} readings per second. Hold each throttle press for two seconds, and test again.")
-        val range = "It moved by ${f2(moved)} V during the throttle presses; more than ${f1(REACTS_V)} V is normal."
+        val facts = listOf(Fact("Swing, throttle presses", "${f2(moved)} V", "> ${f1(REACTS_V)} V", moved >= REACTS_V))
         return when {
             // A cold or broken sensor makes no voltage: it reads 0 V, or the 0.45 V that the ECU puts on the wire.
             moved < REACTS_V / 2 && s.mean in 0.6..1.0 -> Finding(
                 Severity.WARN, "The rear sensor hardly moved",
-                "It stayed at ${f2(s.mean)} V. It makes that voltage itself, so it is not dead, but a strong catalyst can hide short presses. " +
-                    "To be sure, watch it in Live on the road: with the foot off the pedal it must fall to about 0.1 V.",
+                "It stayed at ${f2(s.mean)} V: not dead, but a strong catalyst can hide short presses.", facts,
+                listOf(Cause("Rear O2 sensor slow, or none", "Live, on the road: foot off the pedal, it must fall to about 0.1 V", "Sensor, if it does not")),
             )
-            moved < REACTS_V / 2 -> Finding(Severity.BAD, "The rear sensor does not react", "$range Check its plug, wiring and heater first: without it the catalyst cannot be judged.")
-            moved < REACTS_V -> Finding(Severity.WARN, "The rear sensor reacts weakly", range)
+            moved < REACTS_V / 2 -> Finding(Severity.BAD, "The rear sensor does not react", "Without it the catalyst cannot be judged.", facts, sensorCauses("Rear"))
+            moved < REACTS_V -> Finding(Severity.WARN, "The rear sensor reacts weakly", facts = facts, causes = sensorCauses("Rear"))
             else -> Finding(Severity.OK, "The rear sensor works", "${f2(minOf(s.min, b.rearPress.min))} to ${f2(maxOf(s.max, b.rearPress.max))} V during the throttle presses.")
         }
     }
@@ -174,28 +189,28 @@ object CatalystAnalysis {
     private fun catalyst(b: BankO2): Finding? {
         val rear = b.rear ?: return null
         val front = comparable(b)
-        val (level, how) = when {
+        val (level, fact) = when {
             // Both are volts, read at the same moments: how much of the front signal is left behind the catalyst?
             front != null -> {
                 val share = rear.travel / front.travel
                 (if (share >= WORN) Severity.BAD else if (share >= AGEING) Severity.WARN else Severity.OK) to
-                    "The rear signal moves ${f0(share * 100)} % as much as the front one. 0 % is ideal, ${f0(WORN * 100)} % a typical limit for the code."
+                    Fact("Rear signal against front", "${f0(share * 100)} %", "< ${f0(AGEING * 100)} %", share < AGEING)
             }
             rear.rate < MIN_RATE -> (if (rear.high - rear.low < 0.25) Severity.OK else Severity.WARN) to
-                "The rear sensor was between ${f2(rear.low)} and ${f2(rear.high)} V, but it was read too slowly to count its changes."
+                Fact("Rear sensor, range", "${f2(rear.low)}–${f2(rear.high)} V", "< 0.25 V wide", rear.high - rear.low < 0.25)
             // Lambda and volts cannot be compared. A rear sensor as busy as a front one has no catalyst in front of it.
             else -> (if (rear.changes >= FRONT_CHANGES) Severity.BAD else if (rear.changes >= FRONT_CHANGES / 2) Severity.WARN else Severity.OK) to
-                "The rear sensor changed ${f0(rear.changes)} times in 10 seconds, between ${f2(rear.low)} and ${f2(rear.high)} V. In front of a catalyst $FRONT_CHANGES times is normal, behind it hardly any."
+                Fact("Rear sensor, changes in 10 s", f0(rear.changes), "< ${FRONT_CHANGES / 2}", rear.changes < FRONT_CHANGES / 2)
         }
         val unproven = when {
-            b.rearPress == null -> " Whether the rear sensor itself works was not checked."
-            (moved(rear, b.rearPress, REACTS_V) ?: 0.0) < REACTS_V / 2 -> " That holds only if the rear sensor itself works."
+            b.rearPress == null -> "Whether the rear sensor itself works was not checked."
+            (moved(rear, b.rearPress, REACTS_V) ?: 0.0) < REACTS_V / 2 -> "That holds only if the rear sensor itself works."
             else -> ""
         }
         return when (level) {
-            Severity.BAD -> Finding(level, "The catalyst is worn: the rear sensor follows the mixture", how + BEFORE_REPLACING)
-            Severity.WARN -> Finding(level, "The catalyst is ageing: the rear sensor is not calm", how + BEFORE_REPLACING)
-            else -> Finding(level, "The catalyst works: the rear sensor stays calm", how + unproven)
+            Severity.BAD -> Finding(level, "The catalyst is worn: the rear sensor follows the mixture", facts = listOf(fact), causes = catalystCauses, verify = DONE)
+            Severity.WARN -> Finding(level, "The catalyst is ageing: the rear sensor is not calm", facts = listOf(fact), causes = catalystCauses, verify = DONE)
+            else -> Finding(level, "The catalyst works: the rear sensor stays calm", unproven, listOf(fact))
         }
     }
 
@@ -204,7 +219,7 @@ object CatalystAnalysis {
         val out = mutableListOf<Finding>()
         val (catalyst, sensors) = tests.partition { it.mid in 0x21..0x24 }
         fun add(level: Severity, title: String, list: List<MonitorTests.Test>) {
-            for ((mid, t) in list.groupBy { it.mid }) out += Finding(level, title.replace("#", MonitorTests.midName(mid)), t.joinToString("; ") { it.limits() } + ".")
+            for ((mid, t) in list.groupBy { it.mid }) out += Finding(level, title.replace("#", MonitorTests.midName(mid)), t.joinToString("; ") { it.limits() } + ".", causes = catalystCauses, verify = DONE)
         }
         val failed = catalyst.filter { it.failed }
         val close = catalyst.filter { it.close }
@@ -214,8 +229,11 @@ object CatalystAnalysis {
             if (catalyst.any { it.ran }) Finding(Severity.OK, "The catalyst passed the ECU's own test", catalyst.filter { it.ran }.joinToString("; ") { it.limits() } + ".")
             else Finding(Severity.INFO, "The ECU has not tested the catalyst since the last code clear")
         for ((mid, t) in sensors.filter { it.failed }.groupBy { it.mid }) {
-            val heater = if (mid in 0x41..0x50) " Check the heater's fuse, and its resistance at the plug: a few ohms." else ""
-            out += Finding(Severity.BAD, "The ECU's own test failed: ${MonitorTests.midName(mid)}", t.joinToString("; ") { it.limits() } + "." + heater)
+            val causes = if (mid !in 0x41..0x50) sensorCauses("This") else listOf(
+                Cause("Heater fuse or supply", "Fuse, 12 V at the plug with the ignition on", "Fuse, wire"),
+                Cause("Sensor heater", "Resistance at the plug: a few ohms", "O2 sensor"),
+            )
+            out += Finding(Severity.BAD, "The ECU's own test failed: ${MonitorTests.midName(mid)}", t.joinToString("; ") { it.limits() } + ".", causes = causes, verify = "Cold start, idle 2 min, then Monitor tests: passed")
         }
         if (sensors.none { it.failed } && sensors.any { it.ran }) out += Finding(Severity.OK, "Sensors and heaters passed the ECU's own tests")
         return out

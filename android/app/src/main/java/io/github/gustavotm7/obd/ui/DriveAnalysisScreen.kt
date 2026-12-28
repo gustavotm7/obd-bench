@@ -68,7 +68,7 @@ fun DriveAnalysisScreen(vm: MainViewModel) {
                 both != null -> Compared(vm, both, st.inOrder)
                 else -> {
                     DriveChips(log) { a.show(log, it) }
-                    DriveReportCards(log.drive.report, log.name) { NotedSetup(vm, log.drive) }
+                    DriveReportCards(log.drive.report, log.name, log.drive.setup) { NotedSetup(vm, log.drive) }
                 }
             }
             Spacer(Modifier.height(4.dp))

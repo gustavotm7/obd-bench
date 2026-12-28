@@ -58,6 +58,7 @@ class TapBudgetTest : ScreenRig() {
         rule.waitForIdle()
         budget(2)
         assertEquals(listOf("7D1"), vm.diag.scan.value.cleared!!.entries.map { it.key })
+        shows("ABS / ESC cleared ") // and not only "cleared": the engine keeps its codes
         shows("P0301")
         assertFalse(has("C1513"))
     }
@@ -113,7 +114,7 @@ class TapBudgetTest : ScreenRig() {
         tap("Battery")
         tap("Loads are on")
         finished()
-        shows("Cranking minimum")
+        shows("Cranking, lowest")
         budget(3)
         shot("d-battery-result")
     }

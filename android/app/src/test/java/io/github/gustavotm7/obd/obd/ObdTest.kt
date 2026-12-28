@@ -118,6 +118,19 @@ class ObdTest {
         s.disconnect()
     }
 
+    /** The real car did not clear with the engine running: the app says what to do, not only that it did not work. */
+    @Test fun clearingWithTheEngineRunning() = runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val log = SessionLogger(Files.createTempDirectory("clr").toFile(), "GenesisBK2")
+        val s = ElmSession(scope, log)
+        s.connect(DemoTransport(responseDelayMs = 1, startMonitoring = false, unanswered = setOf("04")), Vehicles.GenesisBK2)
+        val obd = ObdService(s, log, Vehicles.GenesisBK2)
+        assertEquals("the engine is running. Switch it off, leave the ignition on, and clear again", obd.clear())
+        assertFalse(obd.clearCodes())
+        assertEquals("the adapter is in order afterwards", 800.0, obd.readLive(listOf(0x0C))[0x0C]!!.value, 0.0)
+        s.disconnect()
+    }
+
     @Test fun engineRequestsWorkWhileTheWheelMonitorRuns() = runBlocking {
         val (s, log, scope) = connected()
         val mon = WheelMonitor(scope, s, log, Vehicles.GenesisBK2, 2.0, windowMs = 700)

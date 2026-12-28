@@ -145,6 +145,21 @@ def ring(w, stretches, totals):
     return way, strength[0] / points, near[int(len(near) * 0.95)], step
 
 
+def gap_place(totals, a, b):
+    """Where on the rear left ring the wide gap is (0..1 turn from frame a on), by the whole saw tooth between frames a and b."""
+    turns = [(totals[x][RL] - totals[a][RL]) / PER_TURN[RL] for x in range(a, b + 1)]
+    extra = [(totals[x][RL] - totals[a][RL]) - sum((totals[x][o] - totals[a][o]) * PER_TURN[RL] / PER_TURN[o] for o in (FL, FR)) / 2 for x in range(a, b + 1)]
+    teeth = PER_TURN[RL] // 2
+    fold, hits = [0.0] * teeth, [0] * teeth
+    for t, y in without_trend(turns, extra):
+        i = round(t * PER_TURN[RL]) % PER_TURN[RL] // 2
+        fold[i] += y
+        hits[i] += 1
+    p = [f / max(1, h) for f, h in zip(fold, hits)]
+    mean = sum(p) / teeth
+    return max(range(teeth), key=lambda j: abs(sum((p[(j + i) % teeth] - mean) * (i - teeth // 2) for i in range(teeth)))) / teeth
+
+
 def analyse(path):
     frames, clears = load(path)
     if path.endswith("genesis_4b1_highway_faults.csv"):
@@ -184,6 +199,17 @@ def analyse(path):
                 line += f"; {(frames[i][0] - before[-1]) / 1000:.1f} s after the clear, {turns:.1f} turns counted from {(frames[r][0] - before[-1]) / 1000:.1f} s on"
                 if None in periods[r + 1:i]:
                     line += " (a pause in it)"
+            # How far the wheel had turned since the wide gap passed the sensor: at the last good frame, and at the first FF.
+            a = i - 1
+            while a > 1 and periods[a] is not None and frames[a - 1][1][RL] != INVALID and totals[i - 1][RL] - totals[a][RL] < 150 * PER_TURN[RL]:
+                a -= 1
+            if totals[i - 1][RL] - totals[a][RL] > 25 * PER_TURN[RL]:
+                way = (totals[i - 1][RL] - totals[a][RL]) / PER_TURN[RL]
+                good = (way - gap_place(totals, a, i - 1) + 0.5) % 1 - 0.5
+                m = max(a, i - 21)
+                next_frame = sum((totals[i - 1][w] - totals[m][w]) / PER_TURN[w] for w in OTHERS) / 3 / max(1, at[i - 1] - at[m]) * (periods[i] or 1)
+                line += f"\n      the wide gap was {good:+.2f} turns past the sensor at the last good frame, {good + next_frame:+.2f} at the first FF"
+                line += "" if periods[i] == 1 else f" ({periods[i] - 1} frames missing in between)"
             print(line)
         i = j
 
