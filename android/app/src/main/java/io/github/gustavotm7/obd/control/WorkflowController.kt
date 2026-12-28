@@ -69,7 +69,7 @@ class WorkflowController(
         logJob = g.scope.launch {
             val done = w.state.first { it.done }
             done.findings?.forEach {
-                g.logger.log(Source.REPORT, name = "workflow ${w.title}", rawHex = it.severity.name, value = it.title + if (it.detail.isNotEmpty()) " — ${it.detail}" else "")
+                g.logger.log(Source.REPORT, name = "workflow ${w.title}", rawHex = it.severity.name, value = it.text().replace("\n    ", " | "))
             }
             done.error?.let { g.logger.log(Source.SYS, name = "workflow_error", rawHex = w.title, value = it) }
             // The wheel monitor has handed over its own drive.

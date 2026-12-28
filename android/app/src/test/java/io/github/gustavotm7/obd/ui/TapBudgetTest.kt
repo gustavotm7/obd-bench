@@ -114,7 +114,7 @@ class TapBudgetTest : ScreenRig() {
         tap("Battery")
         tap("Loads are on")
         finished()
-        shows("Cranking minimum")
+        shows("Cranking, lowest")
         budget(3)
         shot("d-battery-result")
     }

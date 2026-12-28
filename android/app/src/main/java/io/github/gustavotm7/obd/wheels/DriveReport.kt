@@ -26,6 +26,9 @@ data class Since(
     /** Longer times without frames. How far the car went in them is not known, and not in the numbers. */
     val unseenS: Double = 0.0,
 ) {
+    /** "after 952 turns, 1.9 km": how far it had come, for a table. */
+    fun short(): String = "after %.0f turns, ".format(Locale.US, turns) + shown(km, "km", 1)
+
     fun text(): String = "after ${if (seconds < 100) "%.0f s".format(Locale.US, seconds) else "%.0f min".format(Locale.US, seconds / 60)}, " +
         (if (unseenS > 0) "at least " else "") + "${shown(km, "km", 2)}, %.0f wheel turns".format(Locale.US, turns) +
         (if (estimated >= 1) " (%.0f estimated)".format(Locale.US, estimated) else "") + (if (clear) " since the clear" else " of recording") +
@@ -136,8 +139,8 @@ data class DriveReport(
         val turns = s.map { it.turns }
         val time = s.map { it.seconds }
         if (spread(turns) > 0.15 || spread(time) < 1.5 * spread(turns)) return null
-        return "The faults come after a similar number of wheel turns (%.0f to %.0f), while the time differs (%.0f to %.0f s). ".format(Locale.US, turns.min(), turns.max(), time.min(), time.max()) +
-            "That points to a part that turns with the wheel (tone ring, hub, axle), not to the wiring."
+        return "Faults after a similar number of wheel turns (%.0f to %.0f), at different times (%.0f to %.0f s): ".format(Locale.US, turns.min(), turns.max(), time.min(), time.max()) +
+            "a part that turns with the wheel, not the wiring."
     }
 
     /** "The RL ring has an uneven gap": the result about the rings, which is another one than that about faults. Null: none is bad, as far as it was measured. */
@@ -148,11 +151,11 @@ data class DriveReport(
         val w = WHEELS[p.wheel]
         val rest = rings.filter { it.wheel != p.wheel }.maxOf { abs(it.step) }
         if (p.shape == RingProfile.Shape.STEP) {
-            "$w: one sharp step of %.1f pulses in every turn of the wheel (the others up to %.1f). One space between two teeth is wider than the rest".format(Locale.US, abs(p.step), rest) +
-                (p.extraGapMm?.let { ", by roughly ${shown(it, "mm", 1)} (± ${shown(RingProfile.GAP_ERROR_MM, "mm", 1)})" } ?: "") +
-                ", as in a cracked ring. This is about the teeth, not the air gap: neither the sensor nor a spacer causes it."
+            // The spacing of the teeth, not the air gap: sensor and spacer have no part in it.
+            "$w: one gap between two teeth is wider than the rest" + (p.extraGapMm?.let { ", by about ${shown(it, "mm", 1)} (± ${numberShown(RingProfile.GAP_ERROR_MM, "mm", 1)})" } ?: "") +
+                ". Step %.2f pulses in every turn, other wheels ≤ %.2f.".format(Locale.US, abs(p.step), rest)
         } else {
-            "$w: a smooth wave of %.1f pulses in every turn of the wheel, as from a ring or hub off centre.".format(Locale.US, p.once * 2)
+            "$w: a smooth wave of %.1f pulses in every turn: ring or hub off centre.".format(Locale.US, p.once * 2)
         }
     }?.ifEmpty { null }
 

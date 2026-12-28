@@ -80,7 +80,7 @@ class WorkflowRunTest {
             for ((scale, make) in tests) {
                 val r = Rig(DemoTransport(responseDelayMs = 3))
                 val (f, _) = r.run(make(r), scale, seen = seen) { if (it.primary != null) UserAction.PRIMARY else null }
-                f.forEach { seen += it.title; seen += it.detail }
+                f.forEach { seen += listOf(it.title, it.detail, it.text()) }
             }
         } finally {
             Units.current = Units.METRIC

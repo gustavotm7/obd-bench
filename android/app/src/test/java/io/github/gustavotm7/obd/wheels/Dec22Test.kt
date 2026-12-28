@@ -74,7 +74,7 @@ class Dec22Test {
         near(listOf(304.1, 272.9, 318.3, 372.1, 314.8, 313.6), since.map { it.turns - it.estimated }, 3.0)
         near(listOf(5.0, 87.0, 17.0, 3.0, 2.0, 2.0), since.map { it.estimated }, 3.0)
         near(listOf(19.5, 23.2, 21.0, 23.6, 33.0, 33.7), since.map { it.seconds }, 0.3)
-        assertTrue("${r.sameTurns()}", r.sameTurns()!!.startsWith("The faults come after a similar number of wheel turns"))
+        assertTrue("${r.sameTurns()}", r.sameTurns()!!.startsWith("Faults after a similar number of wheel turns"))
     }
 
     /**
@@ -141,7 +141,7 @@ class Dec22Test {
             assertEquals(name, "the RL ring has an uneven gap", r.ringResult())
             // Step / 2 × 5.5 mm: the owner reckons roughly 2.5 mm.
             assertEquals(name, 2.4, rl.extraGapMm!!, 0.55)
-            assertTrue(r.ringDetail()!!, "RL: one sharp step of " in r.ringDetail()!! && "by roughly 2." in r.ringDetail()!!.replace("roughly 1.9", "roughly 2.") && "(± 0.5 mm)" in r.ringDetail()!! && "neither the sensor nor a spacer causes it" in r.ringDetail()!!)
+            assertTrue(r.ringDetail()!!, Regex("RL: one gap between two teeth is wider than the rest, by about [12]\\.\\d mm \\(± 0\\.5\\)\\. Step 0\\.\\d\\d pulses in every turn, other wheels ≤ 0\\.\\d\\d\\.").matches(r.ringDetail()!!))
         }
     }
 
