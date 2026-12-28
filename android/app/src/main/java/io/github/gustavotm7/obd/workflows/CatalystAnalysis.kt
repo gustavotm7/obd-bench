@@ -82,7 +82,7 @@ object CatalystAnalysis {
 
     private val catalystCauses = listOf(
         Cause("Exhaust leak up to the rear sensor", "Smoke test or cold start: joints, flex pipe, sensor threads", "Gasket or pipe"),
-        Cause("Misfire or wrong mixture", "Misfire and Fuel trims tests", "First: it ruins the next catalyst too"),
+        Cause("Misfire or wrong mixture", "Misfire and Fuel trims tests", "Before the catalyst: it would ruin the new one too"),
         Cause("Catalyst worn", "The two above are fine", "Catalytic converter"),
     )
     private fun sensorCauses(which: String) = listOf(

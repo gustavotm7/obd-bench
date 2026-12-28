@@ -47,7 +47,7 @@ object SensorSanity {
         // Temperatures: implausible values first.
         listOfNotNull(r.ect?.let { "Coolant" to it }, r.iat?.let { "Intake air" to it }, r.ambient?.let { "Ambient" to it }).forEach { (n, v) ->
             if (v <= -39 || v >= 140) out += Finding(Severity.BAD, "$n reads ${shown(v, "°C")}", "At the end of its range: open or short circuit.", causes = listOf(
-                Cause("Plug or wiring", "Unplug: the reading must jump to the other end of the range or stay at the open-circuit value", "Connector, wire"),
+                Cause("Plug or wiring", "Unplug the sensor: the reading must change to its open-circuit value", "Connector, wire"),
                 Cause("$n temperature sensor", "Resistance against the spec for this temperature", "Sensor"),
             ))
         }
@@ -191,7 +191,7 @@ object PullAnalysis {
             out += if (leanest > 0.85) Finding(Severity.BAD, "Lean under boost: λ up to ${f2(leanest)}", "No more pulls until repaired.",
                 listOf(Fact("Lambda under boost", f2(leanest), "≤ 0.85", false)),
                 listOf(
-                    Cause("Fuel pressure drops under load", "Log rail pressure on a pull, against the spec", "Pump, filter"),
+                    Cause("Fuel pressure drops under load", "Fuel pressure on a pull, against the spec", "Pump, filter"),
                     Cause("Boost leak after the MAF", "Pressure test the charge pipes", "Coupler, clamp, intercooler"),
                     Cause("Injectors restricted", "Balance or flow test", "Clean or replace the injectors"),
                 ), "Repeat the pull: λ ≤ 0.85")
