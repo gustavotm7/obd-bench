@@ -80,6 +80,7 @@ fun ComparedCard(vm: MainViewModel, run: Run) {
         ComparedRow("", c.title(), "Now", Palette.muted)
         c.rows.forEach { r -> ComparedRow(r.measure.title, r.measure.text(r.before), r.measure.text(r.now), color(r.change), strong = r.change != Compared.Change.SAME) }
         if (c.rows.all { it.change == Compared.Change.SAME }) Text("No change beyond the usual scatter.", Modifier.padding(top = 4.dp), color = Palette.muted, style = MaterialTheme.typography.bodySmall)
+        c.repairs.lastOrNull()?.takeIf { it.fixed == null }?.let { r -> Ask("Did “${r.text}” fix it?", "Yes", "No") { yes -> vm.history.outcome(r, yes) } }
         // Before or after a repair decides what "before" is. Said once, here, where it matters.
         if (noting) RepairField(onClose = { noting = false }) { vm.history.repaired(it, run.timeMs - 1); noting = false }
         else if (c.with != Comparison.With.BEFORE_REPAIR) TextButton(onClick = { noting = true }, modifier = Modifier.heightIn(min = 44.dp)) { Text("Repaired something since then?") }
@@ -96,15 +97,37 @@ private fun ComparedRow(what: String, before: String, now: String, color: Color,
     Text(now, Modifier.weight(0.8f), color = color, style = if (what.isEmpty()) MaterialTheme.typography.bodySmall else style, textAlign = TextAlign.End, fontWeight = if (strong) FontWeight.SemiBold else null)
 }
 
+/** One question, two answers, in one line. */
 @Composable
-private fun RepairField(onClose: () -> Unit, onSave: (String) -> Unit) {
+fun Ask(question: String, yes: String, no: String, onAnswer: (Boolean) -> Unit) = Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+    Text(question, Modifier.weight(1f), color = Palette.muted, style = MaterialTheme.typography.bodySmall)
+    for ((label, answer) in listOf(yes to true, no to false)) TextButton(onClick = { onAnswer(answer) }, modifier = Modifier.heightIn(min = 44.dp)) { Text(label) }
+}
+
+/** Whether a result was right, for the improvement of the app: a tap, and a word on it if it was wrong. */
+@Composable
+fun RateResult(rated: String?, onRate: (Boolean, String) -> Unit) {
+    var wrong by rememberSaveable { mutableStateOf(false) }
+    when {
+        rated != null -> Text("Noted: $rated", color = Palette.muted, style = MaterialTheme.typography.bodySmall)
+        wrong -> NoteField("What was it really? (optional)", emptyAllowed = true, onClose = { wrong = false }) { onRate(false, it) }
+        else -> Ask("Was this result right?", "Right", "Wrong") { if (it) onRate(true, "") else wrong = true }
+    }
+}
+
+@Composable
+private fun RepairField(onClose: () -> Unit, onSave: (String) -> Unit) = NoteField("What was repaired or changed?", emptyAllowed = false, onClose, onSave)
+
+@Composable
+private fun NoteField(label: String, emptyAllowed: Boolean, onClose: () -> Unit, onSave: (String) -> Unit) = Column {
     var text by rememberSaveable { mutableStateOf("") }
+    val ready = emptyAllowed || text.isNotBlank()
     OutlinedTextField(
-        text, { text = it }, Modifier.fillMaxWidth().padding(top = 6.dp), label = { Text("What was repaired or changed?") }, singleLine = true, shape = RoundedCornerShape(12.dp),
-        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done), keyboardActions = KeyboardActions(onDone = { if (text.isNotBlank()) onSave(text) }),
+        text, { text = it }, Modifier.fillMaxWidth().padding(top = 6.dp), label = { Text(label) }, singleLine = true, shape = RoundedCornerShape(12.dp),
+        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done), keyboardActions = KeyboardActions(onDone = { if (ready) onSave(text) }),
     )
     Row {
-        TextButton(onClick = { onSave(text) }, enabled = text.isNotBlank(), modifier = Modifier.heightIn(min = 44.dp)) { Text("Save") }
+        TextButton(onClick = { onSave(text) }, enabled = ready, modifier = Modifier.heightIn(min = 44.dp)) { Text("Save") }
         TextButton(onClick = onClose, modifier = Modifier.heightIn(min = 44.dp)) { Text("Cancel", color = Palette.muted) }
     }
 }
@@ -133,7 +156,10 @@ fun HistoryScreen(vm: MainViewModel) {
             h.runs.asReversed().map { it.test }.distinct().forEach { TestCard(vm, h, it) }
             if (h.repairs.isNotEmpty()) SectionCard {
                 Label("Repairs")
-                h.repairs.asReversed().forEach { r -> EntryRow(day(r.timeMs), r.text) { vm.history.remove(r) } }
+                h.repairs.asReversed().forEach { r ->
+                    EntryRow(day(r.timeMs), r.text + when (r.fixed) { true -> " · fixed it"; false -> " · did not fix it"; null -> "" }) { vm.history.remove(r) }
+                    if (r.fixed == null) Ask("Did it fix the fault?", "Yes", "No") { yes -> vm.history.outcome(r, yes) }
+                }
             }
             Spacer(Modifier.height(8.dp))
         }

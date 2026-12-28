@@ -1,5 +1,6 @@
 package io.github.gustavotm7.obd.support
 
+import io.github.gustavotm7.obd.transport.DemoCar
 import io.github.gustavotm7.obd.log.Source
 
 /**
@@ -30,6 +31,9 @@ object Scrub {
         if (f.size == 6 && VIN_REQUESTS.any { f[3].replace(" ", "").startsWith(it) }) return f.take(4).joinToString(",") + ",$VIN_GONE," + f[5].substringAfterLast('"')
         return hide(line)
     }
+
+    /** The VINs of the demo cars. */
+    fun isDemo(vin: String) = DemoCar.entries.any { it.vin == vin }
 
     private fun looksLikeVin(s: String) = s.any { it.isLetter() } && s.any { it.isDigit() }
 

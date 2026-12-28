@@ -18,7 +18,7 @@ class CarHistoryTest {
     @Test fun isKeptAsText() {
         val h = history(
             Run(5, WorkflowId.BATTERY, Severity.WARN, "Resting 12.10 V\tlow\n(two lines)", mapOf(Measure.BATTERY_REST to 12.1, Measure.BATTERY_CRANK to 9.6)),
-            Run(6, WorkflowId.MISFIRE, Severity.BAD, "#3 misfires", emptyMap()), repairs = listOf(Repair(7, "new axle; sensor=new, 100 %")),
+            Run(6, WorkflowId.MISFIRE, Severity.BAD, "#3 misfires", emptyMap()), repairs = listOf(Repair(7, "new axle; sensor=new, 100 %"), Repair(8, "hose", true), Repair(9, "plugs", false)),
         )
         val back = CarHistory.decode(h.encode())
         assertEquals(h.copy(runs = listOf(h.runs[0].copy(title = "Resting 12.10 V low (two lines)"), h.runs[1])), back)
@@ -26,6 +26,7 @@ class CarHistoryTest {
         val odd = h.encode().replace("BATTERY_CRANK", "SOMETHING_ELSE") + "\nrun\t9\tNO_SUCH_TEST\tOK\tx\t\nrubbish\n\trun\n"
         assertEquals(setOf(Measure.BATTERY_REST), CarHistory.decode(odd).runs[0].values.keys)
         assertEquals(2, CarHistory.decode(odd).runs.size)
+        assertEquals("from before the question was asked", Repair(7, "x"), CarHistory.decode("repair\t7\tx").repairs.single())
         assertTrue(CarHistory.decode(null).isEmpty && CarHistory.decode("").isEmpty)
     }
 
