@@ -104,6 +104,12 @@ class HistoryController(private val g: AppGraph, private val diag: DiagnosticsCo
     fun remove(r: Run) = change { it.without(r) }
     fun remove(r: Repair) = change { it.without(r) }
 
+    /** Whether it was the repair that helped: only this proves a diagnosis. */
+    fun outcome(r: Repair, fixed: Boolean) {
+        g.logger.log(Source.SYS, name = "repair_outcome", rawHex = r.text, value = if (fixed) "fixed" else "not fixed")
+        change { it.outcome(r, fixed) }
+    }
+
     private companion object {
         const val KEY = "history_"
         const val LAST = "last_history"

@@ -51,6 +51,9 @@ Anything it said that is wrong?
 One thing that annoyed you:
 ```
 
+**Everything done?** **Logs → Send for improvement** makes one file with your tests, without VIN, Bluetooth address and positions. Under each result you
+can say whether it was right: that helps most.
+
 **Something went wrong?** Button at the top right → **Report a problem**. Write what happened and send the file to the
 person who invited you.
 

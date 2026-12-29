@@ -36,8 +36,8 @@ class WorkflowController(
     private val connection: ConnectionController,
     private val history: HistoryController,
 ) {
-    /** [fromMs], [toMs]: when it ran, for the part of the log that belongs to it. [run]: what the car's history keeps of it. */
-    data class Running(val id: WorkflowId, val workflow: Workflow, val fromMs: Long, val toMs: Long? = null, val run: Run? = null)
+    /** [fromMs], [toMs]: when it ran, for the part of the log that belongs to it. [run]: what the car's history keeps of it. [rated]: what the user said about the result. */
+    data class Running(val id: WorkflowId, val workflow: Workflow, val fromMs: Long, val toMs: Long? = null, val run: Run? = null, val rated: String? = null)
 
     private val _running = MutableStateFlow<Running?>(null)
     val running: StateFlow<Running?> = _running.asStateFlow()
@@ -103,7 +103,19 @@ class WorkflowController(
         override suspend fun clear() = diag.clearNow(keys)
     }
 
+    /** The user knows better: the only way to find out which conclusions hold. */
+    fun rate(right: Boolean, note: String) {
+        val r = _running.value ?: return
+        val said = if (right) "right" else "wrong" + if (note.isBlank()) "" else ": ${note.trim()}"
+        g.logger.log(Source.SYS, id = r.id.name, name = "rating", rawHex = r.workflow.state.value.findings?.firstOrNull()?.title.orEmpty(), value = said)
+        _running.value = r.copy(rated = said)
+    }
+
     fun close() {
+        _running.value?.let { r ->
+            val st = r.workflow.state.value
+            if (!st.done) g.logger.log(Source.SYS, id = r.id.name, name = "workflow_cancelled", rawHex = st.step?.title.orEmpty(), value = "${(System.currentTimeMillis() - r.fromMs) / 1000}", unit = "s")
+        }
         _running.value?.workflow?.cancel()
         person?.cancel()
         logJob?.cancel()

@@ -86,6 +86,7 @@ fun AppScaffold(vm: MainViewModel) {
     val low = isLow()
     val select = { t: Tab ->
         if (t != Tab.TOOLS) vm.leaveTools()
+        if (t != tab) vm.page(t.label)
         tab = t
         openedFromCar = false
     }

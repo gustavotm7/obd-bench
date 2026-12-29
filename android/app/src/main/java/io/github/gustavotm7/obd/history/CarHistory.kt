@@ -7,8 +7,8 @@ import kotlin.math.abs
 /** One finished test on this car: what it said, and its numbers. */
 data class Run(val timeMs: Long, val test: WorkflowId, val severity: Severity, val title: String, val values: Map<Measure, Double>)
 
-/** Something was repaired or changed on the car. */
-data class Repair(val timeMs: Long, val text: String)
+/** Something was repaired or changed on the car. [fixed]: whether it was that, once the user knows. */
+data class Repair(val timeMs: Long, val text: String, val fixed: Boolean? = null)
 
 /** What a number was before, against now. */
 class Compared(val measure: Measure, val before: Double, val now: Double, val change: Change) {
@@ -38,6 +38,7 @@ data class CarHistory(val runs: List<Run> = emptyList(), val repairs: List<Repai
     fun without(r: Run) = copy(runs = runs.filterNot { it.same(r) })
     fun with(r: Repair) = copy(repairs = (repairs + r).sortedBy { it.timeMs }.takeLast(MOST))
     fun without(r: Repair) = copy(repairs = repairs - r)
+    fun outcome(r: Repair, fixed: Boolean) = copy(repairs = repairs.map { if (it == r) it.copy(fixed = fixed) else it })
 
     private fun Run.same(o: Run) = timeMs == o.timeMs && test == o.test
 
@@ -70,7 +71,7 @@ data class CarHistory(val runs: List<Run> = emptyList(), val repairs: List<Repai
 
     fun encode(): String = (
         runs.map { r -> listOf("run", r.timeMs, r.test.name, r.severity.name, clean(r.title), r.values.entries.joinToString(";") { "${it.key.name}=${it.value}" }) } +
-            repairs.map { listOf("repair", it.timeMs, clean(it.text)) }
+            repairs.map { listOf("repair", it.timeMs, clean(it.text), when (it.fixed) { true -> "fixed"; false -> "not"; null -> "" }) }
         ).joinToString("\n") { it.joinToString("\t") }
 
     companion object {
@@ -87,7 +88,7 @@ data class CarHistory(val runs: List<Run> = emptyList(), val repairs: List<Repai
             for (l in text.orEmpty().lines()) {
                 val f = l.split('\t')
                 val t = f.getOrNull(1)?.toLongOrNull() ?: continue
-                if (f[0] == "repair" && f.size > 2) repairs += Repair(t, f[2])
+                if (f[0] == "repair" && f.size > 2) repairs += Repair(t, f[2], when (f.getOrNull(3)) { "fixed" -> true; "not" -> false; else -> null })
                 if (f[0] != "run" || f.size < 6) continue
                 // A test or a number that a later version no longer has is left out.
                 val test = WorkflowId.entries.firstOrNull { it.name == f[2] } ?: continue

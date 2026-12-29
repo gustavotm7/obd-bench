@@ -66,7 +66,7 @@ fun sevLabel(s: Severity) = when (s) {
 
 /** One guided test on one page: what to do now with the live value, the steps below it, then the result. */
 @Composable
-fun WorkflowScreen(wf: Workflow, tool: Tool, onClose: () -> Unit, onRestart: () -> Unit, onShare: (String) -> Unit, compared: @Composable () -> Unit = {}, above: @Composable () -> Unit = {}) {
+fun WorkflowScreen(wf: Workflow, tool: Tool, onClose: () -> Unit, onRestart: () -> Unit, onShare: (String) -> Unit, compared: @Composable () -> Unit = {}, below: @Composable () -> Unit = {}, above: @Composable () -> Unit = {}) {
     val st by wf.state.collectAsStateWithLifecycle()
     KeepScreenOn(!st.done)
     Column(Modifier.fillMaxSize()) {
@@ -83,7 +83,7 @@ fun WorkflowScreen(wf: Workflow, tool: Tool, onClose: () -> Unit, onRestart: () 
                     Text("Stopped", color = Palette.bad, style = MaterialTheme.typography.titleMedium)
                     Text(st.error!!)
                 }
-                findings != null -> Results(findings, compared)
+                findings != null -> { Results(findings, compared); below() }
                 step != null -> StepCard(wf, step)
                 else -> LinearProgressIndicator(Modifier.fillMaxWidth())
             }

@@ -71,9 +71,10 @@ side by side, also when both are in the same log.
 
 ## Then send
 
-- One line for each number that was not right.
-- For anything wrong: connection chip → **Report a problem**, and the file it makes.
-- If all is well: **Tools → Adapter check → Share car record**. It is the first real car on file, and from then on every
+- Under each result: **Right** or **Wrong**, and a word on it if it was wrong. After a repair: did it fix it?
+- **Logs → Send for improvement**: one file with everything new, without VIN, Bluetooth address and positions.
+- If the app closed or got stuck: connection chip → **Report a problem**, and the file it makes.
+- Once: **Tools → Adapter check → Share car record**. It is the first real car on file, and from then on every
   build is tested against it.
 
 Clear codes only if you want them gone.

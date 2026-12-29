@@ -38,19 +38,22 @@ class Support(context: Context) {
         crashFile.delete()
     }
 
+    /** The app, the phone, the car's profile and the adapter. */
+    fun about(profile: String, adapter: AdapterInfo?): List<String> = listOf(
+        "App: ${BuildConfig.VERSION_NAME} (${BuildConfig.BUILD_TYPE})",
+        "Phone: ${Build.MANUFACTURER} ${Build.MODEL}, Android ${Build.VERSION.RELEASE}",
+        "Vehicle profile: $profile",
+        if (adapter == null) "Adapter: not connected" else "Adapter: ${adapter.version} · ${adapter.description} · ${adapter.transport}${adapter.stn?.let { " · $it" } ?: ""}",
+    )
+
     /** Writes the report: what happened, the phone, the adapter, and the end of the session log. */
     fun writeReport(what: String, profile: String, protocol: String?, adapter: AdapterInfo?, log: File, nowMs: Long = System.currentTimeMillis()): File {
         outDir.mkdirs()
         val text = buildString {
             appendLine("OBD Bench problem report")
             appendLine("What happened: ${what.trim().ifEmpty { "(not described)" }}")
-            appendLine("App: ${BuildConfig.VERSION_NAME} (${BuildConfig.BUILD_TYPE})")
-            appendLine("Phone: ${Build.MANUFACTURER} ${Build.MODEL}, Android ${Build.VERSION.RELEASE}")
-            appendLine("Vehicle profile: $profile")
-            if (adapter == null) {
-                appendLine("Adapter: not connected")
-            } else {
-                appendLine("Adapter: ${adapter.version} · ${adapter.description} · ${adapter.transport}${adapter.stn?.let { " · $it" } ?: ""}")
+            about(profile, adapter).forEach(::appendLine)
+            if (adapter != null) {
                 appendLine("Protocol: ${protocol ?: adapter.protocol} (${adapter.protocolNumber}) · car answers: ${adapter.vehicleResponds} (${adapter.vehicleReply})")
                 if (adapter.initProblems.isNotEmpty()) appendLine("Init problems: ${adapter.initProblems.joinToString("; ")}")
             }

@@ -13,7 +13,7 @@ that it talks to. What it reads stays on your phone until you delete it or share
 
 | What | Why | How long |
 |---|---|---|
-| Session logs: commands to the adapter and the car's replies, including the VIN and fault codes | Looking things up later, reports, finding faults in the app | Until you delete them in **Logs**, or uninstall the app |
+| Session logs: commands to the adapter and the car's replies, including the VIN and fault codes, the pages you opened, and what you said about a result | Looking things up later, reports, finding faults in the app | Until you delete them in **Logs**, or uninstall the app |
 | Positions, in the same logs | Only while you use **Track** or calibrate the speed by GPS | The same |
 | The list of ECUs of a car, cleared codes, settings, your own values | So that you do not have to do it again | Until you uninstall the app or clear its data |
 | What the tests measured on each car, by VIN, and the repairs you note | Comparing a test with the ones before | Until you remove it in **Car history**, or uninstall the app |
@@ -27,6 +27,8 @@ The app switches Android's cloud backup off for all of this.
    Reports and logs leave out the VIN and the adapter's Bluetooth address, unless you switch on "Share files and reports with the VIN".
    Problem reports and car records leave out the last six characters of the VIN; problem reports also leave out
    positions. PDF reports and logs contain them.
+   **Send for improvement** makes one file with the logs, the car history, your ratings and the last crash. It never contains the VIN, Bluetooth addresses
+   or positions, and it goes only to whom you choose.
 2. **Recalls online.** If you tap it and agree, the VIN goes to the US road safety agency NHTSA (vpic.nhtsa.dot.gov), and
    make, model and year to api.nhtsa.gov, over an encrypted connection. NHTSA also sees your IP address, as every website
    does.

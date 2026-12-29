@@ -220,12 +220,17 @@ class GenesisProfileTest : ScreenRig() {
         rule.onNode(hasSetTextAction()).performScrollTo().performTextInput("intake hose")
         tap("Save")
         shows("Before “intake hose”")
+        // Whether it helped is asked where it shows.
+        shows("Did “intake hose” fix it?")
+        tap("Yes")
+        assertEquals(true, h.state.value.history.repairs.single().fixed)
         assertEquals(listOf("intake hose"), h.state.value.history.repairs.map { it.text })
         shot("h-repaired")
         tap("Done")
 
         tap("Car history")
         shows("4 times")
+        shows("intake hose · fixed it")
         shows("Fuel trim at idle")
         shows("intake hose")
         shot("h-history")
@@ -245,6 +250,38 @@ class GenesisProfileTest : ScreenRig() {
         rule.waitUntil(20_000) { h.state.value.car == DemoCar.GENESIS.vin }
         rule.runOnUiThread { h.state.value.history.let { x -> x.runs.forEach(h::remove); x.repairs.forEach(h::remove) } }
         vm.workflows.timeScale = 1.0
+    }
+
+    /** What the user says about a result, which pages were used and which test was given up: it is in the log, for the improvement of the app. */
+    @Test fun whatTheUserSays() {
+        connected()
+        vm.workflows.timeScale = 0.02
+        tap("Tools")
+        rule.runOnUiThread { vm.workflows.start(WorkflowId.SENSORS) }
+        rule.waitUntil(60_000) { vm.workflows.running.value?.toMs != null }
+        rule.waitForIdle()
+        shows("Was this result right?")
+        shot("i-rate")
+        tap("Wrong")
+        rule.onNode(hasSetTextAction()).performScrollTo().performTextInput("sensor was unplugged")
+        tap("Save")
+        shows("Noted: wrong: sensor was unplugged")
+        tap("Done")
+        // Given up in the middle.
+        vm.workflows.timeScale = 1.0
+        rule.runOnUiThread { vm.workflows.start(WorkflowId.BATTERY) }
+        rule.waitUntil(20_000) { vm.workflows.running.value?.workflow?.state?.value?.step != null }
+        tap("✕ Cancel")
+        tap("Car history")
+        tap("Logs")
+        vm.logger.flush()
+        val rows = vm.logger.file.readLines().map(LogReader::splitCsv)
+        assertEquals("wrong: sensor was unplugged", rows.last { it[3] == "rating" }.let { assertEquals("SENSORS", it[2]); it[5] })
+        assertEquals("BATTERY", rows.last { it[3] == "workflow_cancelled" }[2])
+        assertTrue(rows.filter { it[3] == "page" }.map { it[5] }.containsAll(listOf("Tools", "Car history", "Logs")))
+        // The demo car has nothing to tell.
+        rule.waitUntil(20_000) { has("Send for improvement · nothing new") }
+        shot("i-logs")
     }
 
     /** A drive on the wheel speeds page goes into the history as well, once it is long enough to say something. */

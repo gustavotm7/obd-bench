@@ -155,6 +155,15 @@ app/src/main/java/io/github/gustavotm7/obd/
 
 ## Changelog
 
+### Send for improvement
+
+- **Logs → Send for improvement:** one zip with every log since the last time, the history of each car, the last crash, and what you said about the results. Never
+  with VIN, Bluetooth addresses or positions, whatever the switch for shared files says. It replaces "Share all sessions"; "Pack all logs again" takes everything.
+  Demo sessions and replays stay out.
+- **"Was this result right?"** under each test, with a word on it if it was wrong, and **"Did it fix it?"** at a repair. Only these two tell which conclusions hold.
+- The log also has the pages that were opened, and at which step a test was given up (`SYS,,page`, `workflow_cancelled`, `rating`, `repair_outcome`).
+- `scripts/read_package.py` lists what a package says: tests and ratings, trouble with the adapter, failed and slow requests.
+
 ### Results that lead to the repair
 
 The owner's rule after the first real C1207 test: the data backs up a possible explanation, the result leads to the next test or the part. As in workshop

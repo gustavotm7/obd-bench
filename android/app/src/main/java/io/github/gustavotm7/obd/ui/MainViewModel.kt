@@ -1,5 +1,7 @@
 package io.github.gustavotm7.obd.ui
 
+import io.github.gustavotm7.obd.support.ImprovementPackage
+import io.github.gustavotm7.obd.log.Source
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import io.github.gustavotm7.obd.ObdApp
@@ -81,12 +83,15 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     private val _tool = MutableStateFlow<ToolId?>(null)
     val tool: StateFlow<ToolId?> = _tool.asStateFlow()
-    fun openTool(t: ToolId?) { _tool.value = t }
+    fun openTool(t: ToolId?) { _tool.value = t; t?.let { page(Tools.of(it).label) } }
+
+    /** Which pages are used, for the improvement of the app. It is in the log on this phone, like everything else. */
+    fun page(name: String) = logger.log(Source.SYS, name = "page", value = name)
 
     /** Opens an instrument, or starts a guided test. */
     fun open(t: Tool) {
         closeTool()
-        if (t.test != null) workflows.start(t.test) else _tool.value = t.page
+        if (t.test != null) workflows.start(t.test) else openTool(t.page)
     }
 
     fun closeTool() {
@@ -107,6 +112,19 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     val supply get() = g.obd.supply
     val shareVin get() = g.shareVin
+
+    private val improvement = ImprovementPackage(g.prefs, g.logDir, File(app.cacheDir, "shared"))
+
+    /** Logs that are not in a package yet, and when the last one was made. */
+    suspend fun newForImprovement(): Pair<Int, Long?> = withContext(Dispatchers.IO) { logger.flush(); improvement.newLogs().size to improvement.lastMs }
+
+    /** One file with everything new, or with all there is. */
+    suspend fun improvementPackage(all: Boolean): File = withContext(Dispatchers.IO) {
+        logger.log(Source.SYS, name = "improvement_package", value = if (all) "all" else "new")
+        logger.flush()
+        val info = (session.state.value as? SessionState.Ready)?.info
+        improvement.write(if (all) improvement.logs() else improvement.newLogs(), support.about(profile.id, info) + "Units: ${Units.current}", support.crash)
+    }
     val setup get() = g.setup
     fun saveSetup(s: Setup) = g.saveSetup(s)
 

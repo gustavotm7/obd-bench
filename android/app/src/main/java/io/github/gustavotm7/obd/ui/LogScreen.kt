@@ -1,5 +1,11 @@
 package io.github.gustavotm7.obd.ui
 
+import kotlinx.coroutines.launch
+import java.util.Locale
+import java.util.Date
+import java.text.SimpleDateFormat
+import io.github.gustavotm7.obd.util.plural
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -60,6 +66,20 @@ private fun LogList(vm: MainViewModel, onView: (File) -> Unit) {
     var rows by remember { mutableLongStateOf(vm.logger.rowCount) }
     var tail by remember { mutableStateOf<List<String>>(emptyList()) }
     var older by remember { mutableStateOf<List<File>>(emptyList()) }
+
+    // What helps to improve the app, in one file.
+    var fresh by remember { mutableStateOf<Pair<Int?, Long?>>(null to null) }
+    var packing by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    LaunchedEffect(packing) { if (!packing) fresh = vm.newForImprovement() }
+    fun send(all: Boolean) {
+        packing = true
+        scope.launch {
+            val file = runCatching { vm.improvementPackage(all) }.getOrNull()
+            packing = false
+            if (file != null) shareFiles(context, listOf(file), "application/zip")
+        }
+    }
 
     // One log is deleted at once, and can be taken back for a few seconds. All of them is worth a question.
     var removed by remember { mutableStateOf<File?>(null) }
@@ -130,6 +150,14 @@ private fun LogList(vm: MainViewModel, onView: (File) -> Unit) {
             }
         }
         item {
+            val (new, last) = fresh
+            BigOutlinedButton("Send for improvement" + if (new == null) "" else if (new == 0) " · nothing new" else " · ${plural(new, "new log")}", { send(false) }, enabled = new != null && new > 0 && !packing)
+            Text(
+                "One file with the logs, car history, your ratings and crashes" + (last?.let { " since ${SimpleDateFormat("d MMM", Locale.US).format(Date(it))}" } ?: "") + ". Without VIN, Bluetooth address and positions.",
+                Modifier.padding(top = 4.dp), color = Palette.muted, style = MaterialTheme.typography.bodySmall,
+            )
+        }
+        item {
             SectionCard {
                 Label("Latest rows")
                 Spacer(Modifier.height(6.dp))
@@ -166,7 +194,7 @@ private fun LogList(vm: MainViewModel, onView: (File) -> Unit) {
                     Spacer(Modifier.height(8.dp))
                     BigOutlinedButton("Delete all earlier", { deletingAll = true })
                     Spacer(Modifier.height(8.dp))
-                    BigOutlinedButton("Share all sessions", { vm.logger.flush(); shareLogs(context, listOf(current) + older) })
+                    BigOutlinedButton("Pack all logs again", { send(true) }, enabled = !packing)
                 }
             }
         }
