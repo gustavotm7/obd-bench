@@ -1,5 +1,6 @@
 package io.github.gustavotm7.obd
 
+import io.github.gustavotm7.obd.diag.CodeLog
 import android.app.Application
 import android.content.Context
 import android.os.Build
@@ -158,6 +159,14 @@ class AppGraph(app: Application) {
     fun saveCodeList(brand: Brand, list: Map<String, String>) {
         prefs.edit().putString("codes_${brand.name}", DtcDescriptions.encodeList(list)).apply()
     }
+
+    /** Since when the codes of a car are there. Without a VIN it could be any car. */
+    fun codeLog(vin: String?): CodeLog = CodeLog.decode(vin?.let { prefs.getString("codelog_$it", null) })
+    fun saveCodeLog(vin: String, l: CodeLog) = prefs.edit().putString("codelog_$vin", l.encode()).apply()
+
+    /** The owner says that this car has no catalyst. */
+    fun noCatalyst(vin: String?): Boolean = vin != null && prefs.getBoolean("no_cat_$vin", false)
+    fun saveNoCatalyst(vin: String, none: Boolean) = prefs.edit().putBoolean("no_cat_$vin", none).apply()
 
     private fun clearedKey(vin: String?) = "cleared_" + (vin ?: profile.id)
 

@@ -149,6 +149,8 @@ class ScreensSmokeTest : ScreenRig() {
 
         tap("P0301", whole = false)
         shows("FREEZE FRAME")
+        shows("First seen")
+        shows("Ignition coil #1")
         shot("5-code")
         tap("Close")
         tap("Tools")

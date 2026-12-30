@@ -1,5 +1,6 @@
 package io.github.gustavotm7.obd.control
 
+import io.github.gustavotm7.obd.diag.CodeLog
 import io.github.gustavotm7.obd.AppGraph
 import io.github.gustavotm7.obd.diag.Address
 import io.github.gustavotm7.obd.diag.ClearedCodes
@@ -77,6 +78,9 @@ class DiagnosticsController(
         val cleared: ClearedCodes? = null,
         /** Goes up when code descriptions change, so the lists are drawn again. */
         val descriptions: Int = 0,
+        /** Since when each code is there. */
+        val log: CodeLog = CodeLog(),
+        val noCatalyst: Boolean = false,
     ) {
         val scanned: Boolean get() = lastScanMs != null
     }
@@ -191,7 +195,7 @@ class DiagnosticsController(
         g.meet(vin)
         useCodeListFor(vin)
         _engine.update { it.copy(vin = vin) }
-        _scan.update { it.copy(vin = vin, car = g.moduleStore.load(vin), cleared = g.clearedCodes(vin)) }
+        _scan.update { it.copy(vin = vin, car = g.moduleStore.load(vin), cleared = g.clearedCodes(vin), log = g.codeLog(vin), noCatalyst = g.noCatalyst(vin)) }
     }
 
     // ---------------------------------------------------------------- code descriptions
@@ -258,6 +262,7 @@ class DiagnosticsController(
         // A chosen kind is now the module that answered.
         val found = chosen().map { it.key }.toSet()
         _scan.update { it.copy(picked = if (it.picked == keys) found else it.picked, lastScanMs = System.currentTimeMillis()) }
+        note()
     }
 
     fun pick(key: String) = _scan.update { it.copy(picked = if (key in it.picked) it.picked - key else it.picked + key) }
@@ -290,7 +295,24 @@ class DiagnosticsController(
         done()
     }
 
-    private fun done() = _scan.update { it.copy(lastScanMs = System.currentTimeMillis()) }
+    private fun done() {
+        _scan.update { it.copy(lastScanMs = System.currentTimeMillis()) }
+        note()
+    }
+
+    /** Keeps what was read for "first seen". An ECU that could not be read says nothing. */
+    private fun note() {
+        val vin = _scan.value.vin ?: return
+        val log = ecus().filter { it.state == Ecu.State.READ && it.readAt != null }.fold(g.codeLog(vin)) { l, e -> l.with(e.key, e.codes.map { it.dtc.code }.toSet(), e.readAt!!) }
+        g.saveCodeLog(vin, log)
+        _scan.update { it.copy(log = log, noCatalyst = g.noCatalyst(vin)) }
+    }
+
+    fun setNoCatalyst(none: Boolean) {
+        val vin = _scan.value.vin ?: return
+        g.saveNoCatalyst(vin, none)
+        _scan.update { it.copy(noCatalyst = none) }
+    }
 
     /** VIN, codes and readiness of the OBD-II ECUs: the quickest answer the car gives. */
     private suspend fun readEngine() {

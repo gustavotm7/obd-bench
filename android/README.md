@@ -155,6 +155,15 @@ app/src/main/java/io/github/gustavotm7/obd/
 
 ## Changelog
 
+### A code with a plan
+
+From the owner's P0420 of 2026-12-28: its freeze frame showed a lean mixture (+11.7 %), and P050B had come between two readings. The app had the data and said nothing.
+
+- **Tap an engine code:** the conditions it was set under, fuel trim and voltage from then against their limits, and the probable causes with test and repair. A mixture
+  that was off comes first. The app's own tests are named where they tell the causes apart. For the common codes; others show what they did before.
+- **First seen,** and when the same ECU was last read without it. The car does not say when a code was set; this is the time between two readings.
+- **P0420 / P0430: "This car has no catalyst".** Then the code is expected and nobody is sent after the part. The code itself stays visible everywhere, the report included.
+
 ### Send for improvement
 
 - **Logs → Send for improvement:** one zip with every log since the last time, the history of each car, the last crash, and what you said about the results. Never

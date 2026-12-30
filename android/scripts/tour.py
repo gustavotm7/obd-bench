@@ -216,7 +216,7 @@ RIGHT = see("Report", exact=True)  # the last button of the bar at the bottom, o
 
 step("car page")
 tap("P0301")
-see("FREEZE FRAME")
+see("Probable causes")
 back()
 tap("Car details")
 see("‹ Car")
