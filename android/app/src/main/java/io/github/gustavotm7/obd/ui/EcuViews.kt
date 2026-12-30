@@ -1,5 +1,9 @@
 package io.github.gustavotm7.obd.ui
 
+import java.util.Locale
+import java.util.Date
+import java.text.SimpleDateFormat
+import io.github.gustavotm7.obd.workflows.CodeGuide
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.BorderStroke
@@ -169,11 +173,14 @@ fun ClearDialog(vm: MainViewModel) {
     )
 }
 
+private fun codeTime(ms: Long) = SimpleDateFormat("d MMM yyyy, HH:mm", Locale.US).format(Date(ms))
+
 /** Everything about one code. */
 @Composable
 fun CodeDetail(vm: MainViewModel, ecu: Ecu, found: Ecu.Found, onClose: () -> Unit) {
     val context = LocalContext.current
     val engine by vm.diag.engine.collectAsStateWithLifecycle()
+    val scan by vm.diag.scan.collectAsStateWithLifecycle()
     val d = found.dtc
     Column(
         Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 24.dp),
@@ -192,8 +199,25 @@ fun CodeDetail(vm: MainViewModel, ecu: Ecu, found: Ecu.Found, onClose: () -> Uni
         if (Ecu.PERMANENT in found.tags) {
             Text("Permanent codes cannot be cleared. They go when the car's own test has passed.", style = MaterialTheme.typography.bodySmall, color = Palette.muted)
         }
+        scan.log.of(ecu.key, d.code)?.let { s ->
+            KV("First seen", codeTime(s.firstMs), mono = false)
+            s.absentMs?.let { KV("Not there on", codeTime(it), mono = false) }
+        }
         // A freeze frame belongs to the engine's stored code.
-        if (ecu.key == Ecus.ENGINE) engine.freezes.filter { it.cause == d.code && it.values.isNotEmpty() }.forEach { ff ->
+        val frames = if (ecu.key == Ecus.ENGINE) engine.freezes.filter { it.cause == d.code && it.values.isNotEmpty() } else emptyList()
+        if (ecu.key == Ecus.ENGINE) {
+            CodeGuide.of(d.code, frames.firstOrNull(), scan.noCatalyst)?.let { f ->
+                if (f.title.isNotEmpty()) Text(f.title, Modifier.padding(top = 6.dp), fontWeight = FontWeight.SemiBold)
+                if (f.detail.isNotEmpty()) Text(f.detail, Modifier.padding(top = 6.dp), style = MaterialTheme.typography.bodyMedium)
+                FactTable(f.facts)
+                Spacer(Modifier.height(4.dp))
+                CauseList(f.causes, f.verify)
+            }
+            if (CodeGuide.isCatalyst(d.code) && scan.vin != null) TextButton(onClick = { vm.diag.setNoCatalyst(!scan.noCatalyst) }, modifier = Modifier.heightIn(min = 44.dp)) {
+                Text(if (scan.noCatalyst) "A catalyst is fitted again" else "This car has no catalyst")
+            }
+        }
+        frames.forEach { ff ->
             Spacer(Modifier.height(6.dp))
             SectionTitle(if (ff.frame == 0) "Freeze frame" else "Freeze frame ${ff.frame}")
             ff.values.forEach { v -> KV(v.short, shown(v.value, v.unit)) }
