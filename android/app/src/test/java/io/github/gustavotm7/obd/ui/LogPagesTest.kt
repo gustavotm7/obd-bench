@@ -2,6 +2,8 @@ package io.github.gustavotm7.obd.ui
 
 import android.content.Intent
 import android.content.IntentSender
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.onNodeWithText
 import io.github.gustavotm7.obd.log.DEC_28_REPORT
 import io.github.gustavotm7.obd.wheels.Recorded
 import java.io.File
@@ -20,7 +22,7 @@ import org.robolectric.Shadows.shadowOf
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class LogPagesTest : ScreenRig() {
     @Test fun readShareAndDelete() {
-        val drive = File(vm.logDir, "OBD_GenesisBK2_20261228_174721.csv").apply { writeText(Recorded.text("genesis_20261228_174721.csv.gz").trimEnd() + "\n1798498041000,SYS,,connect,SPP VEEPEAK,,\n" + DEC_28_REPORT) }
+        val drive = File(vm.logDir, "OBD_GenesisBK2_20261228_174721.csv").apply { writeText(Recorded.text("genesis_20261228_174721.csv.gz").trimEnd() + "\n1798498041000,SYS,,connect,SPP VEEPEAK,,\n" + (1..30).joinToString("") { "17984980${41000 + it},SYS,,repair,,part $it,\n" } + DEC_28_REPORT) }
         File(vm.logDir, "OBD_AnyCar_20261227_090000.csv").writeText("t_ms,source,id,name,raw_hex,value,unit\n1798362000000,SYS,,app_start,v1,,\n")
         tap("Logs")
         rule.waitUntil(30_000) { has("RL fault reproduced at 52 km/h") }
@@ -45,11 +47,12 @@ class LogPagesTest : ScreenRig() {
 
         // The page of the drive.
         tap("RL fault reproduced at 52 km/h", whole = false)
-        rule.waitUntil(20_000) { has("Drive, 1.96 km") }
-        shows("Analyse drive")
+        rule.waitUntil(20_000) { has("Analyse drive") }
+        shows("Repair: part 1")
         shot("l-session")
         tap("Download")
         rule.waitUntil(20_000) { has("Saved in Downloads: ${drive.name}") }
+        rule.onNodeWithText("Saved in Downloads: ${drive.name}").assertIsDisplayed()
         tap("Delete")
         rule.waitForIdle()
         assertTrue(!drive.exists())

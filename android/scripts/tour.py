@@ -320,11 +320,11 @@ shot("7-session")
 tap("Download")
 if SDK >= 29:
     see("Saved in Downloads", 30)
-    if "OBD_" not in sh("ls /sdcard/Download"):
-        fail("the log is not in Downloads")
 else:  # there the phone asks where to
-    time.sleep(3 * SLOW)
-    back()
+    tap("SAVE", wait=30)
+    see("Saved: OBD_", 30)
+if "OBD_" not in sh("ls /sdcard/Download"):
+    fail("the log is not in Downloads")
 tap("Analyse drive")
 see("Recorded drive", 60)
 tap("Note", scroll=True)

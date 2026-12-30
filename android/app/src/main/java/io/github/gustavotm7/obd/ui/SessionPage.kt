@@ -134,11 +134,13 @@ fun SessionPage(vm: MainViewModel, f: File, live: Boolean, onBack: () -> Unit, o
             }
             item {
                 Text(
-                    said ?: if (withVin) "Goes out with the VIN and the Bluetooth address." else "Goes out without VIN and Bluetooth address.",
+                    if (withVin) "Goes out with the VIN and the Bluetooth address." else "Goes out without VIN and Bluetooth address.",
                     Modifier.padding(vertical = 10.dp), color = Palette.muted, style = MaterialTheme.typography.bodySmall,
                 )
             }
         }
+        // Above the buttons: at the end of a long session nobody would see it.
+        said?.let { Text(it, Modifier.fillMaxWidth().background(Palette.card).padding(horizontal = 16.dp, vertical = 10.dp), style = MaterialTheme.typography.bodyMedium) }
         ActionBar {
             BarButton("Share", { vm.logger.flush(); shareLog(context, f) })
             BarButton("Download", {
