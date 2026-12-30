@@ -280,7 +280,7 @@ class GenesisProfileTest : ScreenRig() {
         assertEquals("BATTERY", rows.last { it[3] == "workflow_cancelled" }[2])
         assertTrue(rows.filter { it[3] == "page" }.map { it[5] }.containsAll(listOf("Tools", "Car history", "Logs")))
         // The demo car has nothing to tell.
-        rule.waitUntil(20_000) { has("Send for improvement · nothing new") }
+        rule.waitUntil(20_000) { has("No log from a car yet") }
         shot("i-logs")
     }
 

@@ -82,6 +82,9 @@ def alive(step):
         fail(f"the app is gone at “{step}”")
 
 
+SDK = int(sh("getprop ro.build.version.sdk").strip() or 0)
+
+
 def see(label, wait=20, exact=False):
     end = time.time() + wait * SLOW
     while time.time() < end:
@@ -311,7 +314,18 @@ step("logs, connection page, units")
 press(TAB["Logs"], "Logs")
 see("OBD_", 30)
 # The drive just recorded, and what was fitted: with a real keyboard, which must not cover what is needed.
-tap("Analyse")
+tap("This session")
+see("Drive, ", 30)
+shot("7-session")
+tap("Download")
+if SDK >= 29:
+    see("Saved in Downloads", 30)
+    if "OBD_" not in sh("ls /sdcard/Download"):
+        fail("the log is not in Downloads")
+else:  # there the phone asks where to
+    time.sleep(3 * SLOW)
+    back()
+tap("Analyse drive")
 see("Recorded drive", 60)
 tap("Note", scroll=True)
 see("Setup at the rear left")
@@ -324,6 +338,8 @@ tap("Compare")
 see("Compare with")
 back()
 see("Recorded drive")
+back()
+see("Drive, ")
 back()
 see("This session")
 tap("Demo", exact=False)

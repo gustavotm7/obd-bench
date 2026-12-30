@@ -155,6 +155,16 @@ app/src/main/java/io/github/gustavotm7/obd/
 
 ## Changelog
 
+### Logs to read
+
+- **Every session on a screen:** by day, with what came out of it (tests, worst first, and the codes as they were read last). A tap opens it as a timeline: connections,
+  codes per ECU with how they are stored and the freeze frame, clears and why one was refused, tests with their results, drives, repairs, ratings, trouble. The single
+  rows are one tap further. Same codes read again are not repeated. Logs of older versions work too.
+- Share, Download, Analyse, Replay and Delete are on that page and no longer under every log in the list.
+- **Fixed: a package counted as sent when it was made.** Closing the share sheet lost it. Now it counts when an app was chosen or the file was saved; until then its logs
+  stay new. With nothing new, Send takes everything again, so "Pack all logs again" is gone.
+- **Download** beside Share, for logs and the package: into the Downloads folder, or before Android 10 where you say.
+
 ### A code with a plan
 
 From the owner's P0420 of 2026-12-28: its freeze frame showed a lean mixture (+11.7 %), and P050B had come between two readings. The app had the data and said nothing.
@@ -845,7 +855,7 @@ In the car (when you can):
 1. Connect, open Wheel speeds, drive. Speeds should be close to the speedometer (slightly under it, as
    speedometers read high). Calibrate with **Use phone GPS** at a steady 50–80 km/h.
 2. On the highway, if RL faults: one onset event with the speed, the banner, then read and clear.
-3. Stop → Report → Share, and Log → Share CSV.
+3. Stop → Report → Share, and Logs → the session → Share.
 
 ## What to test in the car (Phase 0)
 
@@ -859,5 +869,5 @@ In the car (when you can):
 4. **Terminal:** ATI, Voltage, 0100, VIN (should show your VIN bytes over three lines), then
    **ABS mode** and **ABS codes** (expect `58 00` with no codes). Try `ATCM` and `2E F1 90 00`
    to see them blocked, and `04` to see the confirm dialog (press Cancel).
-5. **Log → Share CSV** and send me the file. If anything fails, the CSV has every byte exchanged.
+5. **Logs → the session → Share** and send me the file. If anything fails, the CSV has every byte exchanged.
 6. Optional: if the Veepeak also shows up as a paired Classic device, try the SPP entry.
