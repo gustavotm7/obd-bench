@@ -40,7 +40,7 @@ class ImprovementPackageTest {
         prefs.edit().putString("history_$vin", "run\t5\tBATTERY\tOK\tfine\tBATTERY_REST=12.5").putString("history_" + DemoCar.GENESIS.vin, "run\t6\tBATTERY\tOK\tdemo\t").commit()
         // It does not matter that the user wants the VIN in other files.
         prefs.edit().putBoolean("share_vin", true).commit()
-        val got = read(pack.write(pack.newLogs(), listOf("App: 1", "Adapter: $mac"), "crash at $vin $mac"))
+        val got = read(pack.write(pack.newLogs(), listOf("App: 1", "Adapter: $mac"), "crash at $vin $mac").file)
         val all = got.entries.joinToString("\n") { it.key + "\n" + it.value }
         for (secret in listOf(vin, vin.takeLast(6), mac, hex(vin.takeLast(7)), hex(vin.takeLast(3)), "-23.55", DemoCar.GENESIS.vin)) assertFalse(secret, secret in all)
         assertEquals(setOf("about.txt", "crash.txt", "history_1.txt", "logs/OBD_GenesisBK2_20270101_100000.csv"), got.keys)
@@ -61,7 +61,12 @@ class ImprovementPackageTest {
         File(dir, "OBD_GenesisBK2_20261231_100000.csv.deleted").writeText("x")
         assertEquals(listOf(b, a, c).sortedByDescending { it.name }, pack.newLogs())
         assertEquals(null, pack.lastMs)
-        val first = read(pack.write(pack.newLogs(), emptyList(), null, 1000))
+        val made = pack.write(pack.newLogs(), emptyList(), null, 1000)
+        val first = read(made.file)
+        // The share sheet was closed without choosing an app: nothing went out, so everything is still new.
+        assertEquals(3, pack.newLogs().size)
+        assertEquals(null, pack.lastMs)
+        pack.sent(made, 1000)
         assertEquals(setOf("about.txt", "logs/${a.name}", "logs/${b.name}", "logs/${c.name}"), first.keys)
         assertEquals(1000L, pack.lastMs)
         assertEquals(emptyList<File>(), pack.newLogs())

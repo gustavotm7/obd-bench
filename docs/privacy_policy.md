@@ -27,8 +27,9 @@ The app switches Android's cloud backup off for all of this.
    Reports and logs leave out the VIN and the adapter's Bluetooth address, unless you switch on "Share files and reports with the VIN".
    Problem reports and car records leave out the last six characters of the VIN; problem reports also leave out
    positions. PDF reports and logs contain them.
-   **Send for improvement** makes one file with the logs, the car history, your ratings and the last crash. It never contains the VIN, Bluetooth addresses
+   **For improvement** makes one file with the logs, the car history, your ratings and the last crash. It never contains the VIN, Bluetooth addresses
    or positions, and it goes only to whom you choose.
+   **Download** puts the file in the Downloads folder of your phone, where other apps you allow to can read it.
 2. **Recalls online.** If you tap it and agree, the VIN goes to the US road safety agency NHTSA (vpic.nhtsa.dot.gov), and
    make, model and year to api.nhtsa.gov, over an encrypted connection. NHTSA also sees your IP address, as every website
    does.

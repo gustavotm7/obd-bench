@@ -158,10 +158,15 @@ class ScreensSmokeTest : ScreenRig() {
         shot("6-tools")
         tap("Logs")
         shot("7-logs")
-        tap("View")
+        tap("This session")
+        rule.waitUntil(20_000) { has("Codes: Engine P0301") }
+        shot("7-session")
+        tap("All rows")
         rule.waitUntil(20_000) { has(" rows") }
         shows("ELM ")
         tap("Back")
+        rule.waitUntil(20_000) { has("Codes: Engine P0301") }
+        tap("‹ Logs")
     }
 
     /** The tools of a car the app knows are there as soon as its VIN is read, and gone with the next car. */

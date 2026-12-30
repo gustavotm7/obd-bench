@@ -1,5 +1,9 @@
 package io.github.gustavotm7.obd.ui
 
+import androidx.compose.runtime.key
+import androidx.compose.foundation.lazy.rememberLazyListState
+import io.github.gustavotm7.obd.support.ImprovementPackage
+import androidx.compose.runtime.saveable.rememberSaveable
 import kotlinx.coroutines.launch
 import java.util.Locale
 import java.util.Date
@@ -15,7 +19,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -29,7 +32,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -39,7 +41,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.io.File
-import io.github.gustavotm7.obd.support.Support
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -47,6 +48,7 @@ import kotlinx.coroutines.withContext
 @Composable
 fun LogScreen(vm: MainViewModel) {
     var viewing by remember { mutableStateOf<File?>(null) }
+    var open by remember { mutableStateOf<File?>(null) }
     BackHandler(enabled = viewing != null) { viewing = null }
     viewing?.let { f ->
         LogViewer(f, onBack = { viewing = null })
@@ -54,30 +56,32 @@ fun LogScreen(vm: MainViewModel) {
     }
     val analysis by vm.logAnalysis.state.collectAsStateWithLifecycle()
     if (analysis.open) return DriveAnalysisScreen(vm)
-    LogList(vm, onView = { vm.logger.flush(); viewing = it })
+    LogList(vm, open, { open = it }, onView = { vm.logger.flush(); viewing = it })
 }
 
+/** Every session on the phone, newest first, by day; and the page of the one that is [open]. */
 @Composable
-private fun LogList(vm: MainViewModel, onView: (File) -> Unit) {
+private fun LogList(vm: MainViewModel, open: File?, onOpen: (File?) -> Unit, onView: (File) -> Unit) {
     val context = LocalContext.current
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> if (uri != null) vm.logAnalysis.analyse(uri) }
-    val withVin by vm.shareVin.on.collectAsStateWithLifecycle()
+    val list = rememberLazyListState()
     var current by remember { mutableStateOf(vm.logger.file) }
-    var rows by remember { mutableLongStateOf(vm.logger.rowCount) }
-    var tail by remember { mutableStateOf<List<String>>(emptyList()) }
     var older by remember { mutableStateOf<List<File>>(emptyList()) }
 
     // What helps to improve the app, in one file.
-    var fresh by remember { mutableStateOf<Pair<Int?, Long?>>(null to null) }
+    var fresh by remember { mutableStateOf<MainViewModel.ForImprovement?>(null) }
     var packing by remember { mutableStateOf(false) }
+    var said by rememberSaveable { mutableStateOf<String?>(null) }
+    val save = rememberSaver("application/zip")
     val scope = rememberCoroutineScope()
-    LaunchedEffect(packing) { if (!packing) fresh = vm.newForImprovement() }
-    fun send(all: Boolean) {
+    LaunchedEffect(packing, said) { if (!packing) fresh = vm.forImprovement() }
+    fun pack(then: suspend (ImprovementPackage.Written) -> Unit) {
         packing = true
+        said = null
         scope.launch {
-            val file = runCatching { vm.improvementPackage(all) }.getOrNull()
+            val p = runCatching { vm.improvementPackage() }.getOrNull()
+            if (p != null) then(p) else said = "The file could not be made"
             packing = false
-            if (file != null) shareFiles(context, listOf(file), "application/zip")
         }
     }
 
@@ -118,96 +122,82 @@ private fun LogList(vm: MainViewModel, onView: (File) -> Unit) {
 
     LaunchedEffect(Unit) {
         while (true) {
-            rows = vm.logger.rowCount
             current = vm.logger.file // changes when it becomes known which car this is
-            tail = withContext(Dispatchers.IO) { runCatching { Support.tail(current, 8_000).takeLast(25) }.getOrDefault(emptyList()) }
             older = withContext(Dispatchers.IO) {
                 vm.logDir.listFiles { f -> f.name.endsWith(".csv") && f != current }
-                    ?.sortedByDescending { it.name }.orEmpty()
+                    ?.sortedByDescending(::logStart).orEmpty()
             }
             delay(1500)
         }
     }
 
+    if (open != null) {
+        BackHandler { onOpen(null) }
+        // The running session gets another file as soon as it is known which car this is.
+        val live = open == current || !open.exists()
+        return SessionPage(vm, if (live) current else open, live, onBack = { onOpen(null) }, onRows = { onView(if (live) current else open) }, onDelete = { onOpen(null); remove(open) })
+    }
     Column(Modifier.fillMaxSize()) {
     LazyColumn(
-        Modifier.weight(1f).imePadding().padding(horizontal = 16.dp),
+        Modifier.weight(1f).imePadding().padding(horizontal = 16.dp), list,
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         item { Spacer(Modifier.height(4.dp)) }
         item {
             SectionCard {
-                Label("This session")
-                Text(current.nameWithoutExtension, style = MaterialTheme.typography.titleMedium)
-                Text("$rows rows · ${current.length() / 1024} KB", color = Palette.muted)
-                Spacer(Modifier.height(12.dp))
-                BigButton("Share CSV", { vm.logger.flush(); shareLog(context, current) })
-                Spacer(Modifier.height(8.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    BigOutlinedButton("View", { onView(current) }, Modifier.weight(1f))
-                    if (vm.logAnalysis.supported) BigOutlinedButton("Analyse", { vm.logAnalysis.analyse(current) }, Modifier.weight(1f))
-                }
+                SessionRow(vm, current, live = true, label = "This session") { onOpen(current) }
             }
         }
         item {
-            val (new, last) = fresh
-            BigOutlinedButton("Send for improvement" + if (new == null) "" else if (new == 0) " · nothing new" else " · ${plural(new, "new log")}", { send(false) }, enabled = new != null && new > 0 && !packing)
-            Text(
-                "One file with the logs, car history, your ratings and crashes" + (last?.let { " since ${SimpleDateFormat("d MMM", Locale.US).format(Date(it))}" } ?: "") + ". Without VIN, Bluetooth address and positions.",
-                Modifier.padding(top = 4.dp), color = Palette.muted, style = MaterialTheme.typography.bodySmall,
-            )
-        }
-        item {
+            val f = fresh
             SectionCard {
-                Label("Latest rows")
-                Spacer(Modifier.height(6.dp))
-                tail.forEach { Text(it, style = Mono, color = Palette.muted, maxLines = 2) }
+                Label("For improvement")
+                Text(
+                    when {
+                        f == null -> "…"
+                        f.all == 0 -> "No log from a car yet"
+                        f.new > 0 -> plural(f.new, "new log")
+                        else -> "Nothing new" + (f.lastMs?.let { " since ${SimpleDateFormat("d MMM", Locale.US).format(Date(it))}" } ?: "") + ": " + (if (f.all == 1) "sends the log again" else "sends all ${f.all} again")
+                    },
+                    style = MaterialTheme.typography.titleMedium,
+                )
+                Text("One file with logs, car history, your ratings and crashes. Without VIN, Bluetooth address and positions.", color = Palette.muted, style = MaterialTheme.typography.bodySmall)
+                Spacer(Modifier.height(8.dp))
+                val ready = f != null && f.all > 0 && !packing
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    BigOutlinedButton("Send", {
+                        pack { p -> shareFiles(context, listOf(p.file), "application/zip") { vm.improvementSent(p); said = "Handed over: ${p.file.name}" } }
+                    }, Modifier.weight(1f), enabled = ready)
+                    BigOutlinedButton("Download", {
+                        pack { p -> save(p.file) { where -> if (where != null) vm.improvementSent(p); said = where ?: "It could not be saved" } }
+                    }, Modifier.weight(1f), enabled = ready)
+                }
+                said?.let { Text(it, Modifier.padding(top = 6.dp), color = Palette.muted, style = MaterialTheme.typography.bodySmall) }
             }
         }
-        if (older.isNotEmpty()) {
-            item {
+        older.groupBy { day.format(logStart(it)) }.forEach { (name, files) ->
+            item(key = name) {
                 SectionCard {
-                    Label("Earlier sessions and captures")
-                    older.forEachIndexed { i, f ->
+                    Label(name)
+                    files.forEachIndexed { i, f ->
                         if (i > 0) HorizontalDivider(color = Palette.line)
-                        Column(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Column(Modifier.weight(1f)) {
-                                    Text(f.nameWithoutExtension, style = MaterialTheme.typography.bodyMedium)
-                                    Text("${f.length() / 1024} KB", style = MaterialTheme.typography.labelSmall, color = Palette.muted)
-                                }
-                                TextButton(onClick = { remove(f) }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Delete", color = Palette.bad) }
-                            }
-                            Row {
-                                TextButton(onClick = { onView(f) }, modifier = Modifier.heightIn(min = 48.dp)) { Text("View") }
-                                // Triggered captures are value tables, not session logs: nothing to analyse or replay.
-                                if (vm.logAnalysis.supported && !f.name.startsWith("CAPTURE_")) {
-                                    TextButton(onClick = { vm.logAnalysis.analyse(f) }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Analyse") }
-                                    TextButton(onClick = { vm.connection.replay(f) }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Replay") }
-                                }
-                                TextButton(onClick = { shareLog(context, f) }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Share") }
-                            }
-                        }
+                        key(f) { SessionRow(vm, f, live = false) { onOpen(f) } }
                     }
-                    Spacer(Modifier.height(8.dp))
-                    Text(if (withVin) "Shared logs contain the VIN and the Bluetooth address, and in track mode GPS positions." else "Shared logs leave out the VIN and the Bluetooth address. In track mode they contain GPS positions.", style = MaterialTheme.typography.bodySmall, color = Palette.muted)
-                    Spacer(Modifier.height(8.dp))
-                    BigOutlinedButton("Delete all earlier", { deletingAll = true })
-                    Spacer(Modifier.height(8.dp))
-                    BigOutlinedButton("Pack all logs again", { send(true) }, enabled = !packing)
                 }
             }
         }
         if (vm.logAnalysis.supported) item { BigOutlinedButton("Analyse a file from elsewhere…", { pick.launch(LOG_TYPES) }) }
+        if (older.isNotEmpty()) item { TextButton(onClick = { deletingAll = true }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Delete all earlier", color = Palette.bad) } }
         item { Spacer(Modifier.height(12.dp)) }
     }
     removed?.let { f ->
         ActionBar {
             Text("Deleted ${f.name}", Modifier.weight(1f).align(Alignment.CenterVertically), color = Palette.muted, style = MaterialTheme.typography.bodySmall, maxLines = 2)
-            TextButton(onClick = { bin(f).renameTo(f); older = (older + f).sortedByDescending { it.name }; removed = null }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Undo") }
+            TextButton(onClick = { bin(f).renameTo(f); older = (older + f).sortedByDescending(::logStart); removed = null }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Undo") }
         }
     }
     }
 }
 
+private val day = SimpleDateFormat("EEE d MMM yyyy", Locale.US)
 private const val UNDO_MS = 6000L

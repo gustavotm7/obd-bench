@@ -27,8 +27,11 @@ class ImprovementPackage(private val prefs: SharedPreferences, private val logDi
     /** When the last package was made, or null. */
     val lastMs: Long? get() = prefs.getLong(LAST, 0).takeIf { it > 0 }
 
-    /** Writes the package of [files]. [about]: the app, the phone, the adapter; [crash]: the last one, if there was one. */
-    fun write(files: List<File>, about: List<String>, crash: String?, nowMs: Long = System.currentTimeMillis()): File {
+    /** A package that was written: [sizes] is how much of each log is in it. */
+    class Written(val file: File, val sizes: Map<String, Long>)
+
+    /** Writes the package of [files]. It counts as sent only with [sent]: until then its logs stay new. [about]: the app, the phone, the adapter; [crash]: the last one, if there was one. */
+    fun write(files: List<File>, about: List<String>, crash: String?, nowMs: Long = System.currentTimeMillis()): Written {
         outDir.deleteRecursively()
         outDir.mkdirs()
         // Before reading: what is added to the current log in the meantime belongs to the next package.
@@ -46,9 +49,13 @@ class ImprovementPackage(private val prefs: SharedPreferences, private val logDi
                 zip.closeEntry()
             }
         }
-        val all = sent() + sizes
+        return Written(out, sizes)
+    }
+
+    /** An app was chosen for the package, or it was saved. */
+    fun sent(p: Written, nowMs: Long = System.currentTimeMillis()) {
+        val all = sent() + p.sizes
         prefs.edit().putString(SENT, all.entries.joinToString("\n") { "${it.key}\t${it.value}" }).putLong(LAST, nowMs).apply()
-        return out
     }
 
     private fun sent(): Map<String, Long> = prefs.getString(SENT, null).orEmpty().lines().mapNotNull { l -> l.split('\t').takeIf { it.size == 2 }?.let { (n, s) -> s.toLongOrNull()?.let { n to it } } }.toMap()

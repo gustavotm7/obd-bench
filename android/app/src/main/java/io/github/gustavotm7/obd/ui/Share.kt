@@ -1,5 +1,21 @@
 package io.github.gustavotm7.obd.ui
 
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.getValue
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.core.content.ContextCompat
+import android.provider.MediaStore
+import android.os.Build
+import android.content.IntentSender
+import android.content.IntentFilter
+import android.content.ContentValues
+import android.content.BroadcastReceiver
+import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -20,7 +36,7 @@ import kotlinx.coroutines.withContext
 private fun Context.uriFor(f: File): Uri = FileProvider.getUriForFile(this, "$packageName.files", f)
 
 /** Opens the share sheet for one or more files the app wrote, with [text] if there is something to say about them. */
-fun shareFiles(context: Context, files: List<File>, mime: String, subject: String? = null, text: String? = null) {
+fun shareFiles(context: Context, files: List<File>, mime: String, subject: String? = null, text: String? = null, onChosen: (() -> Unit)? = null) {
     if (files.isEmpty()) return
     val uris = files.map { context.uriFor(it) }
     val send = if (uris.size == 1) {
@@ -30,19 +46,86 @@ fun shareFiles(context: Context, files: List<File>, mime: String, subject: Strin
     }
     send.setType(mime).putExtra(Intent.EXTRA_SUBJECT, subject ?: files.first().nameWithoutExtension).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     if (text != null) send.putExtra(Intent.EXTRA_TEXT, text)
-    context.startActivity(Intent.createChooser(send, if (files.size == 1) files.first().name else "${files.size} files"))
+    context.startActivity(Intent.createChooser(send, if (files.size == 1) files.first().name else "${files.size} files", onChosen?.let { whenChosen(context.applicationContext, it) }))
+}
+
+private const val CHOSEN = "io.github.gustavotm7.obd.SHARE_CHOSEN"
+private var waiting: BroadcastReceiver? = null
+
+/** Android tells when an app was chosen in the share sheet, and nothing when it was closed. */
+private fun whenChosen(app: Context, then: () -> Unit): IntentSender {
+    waiting?.let { runCatching { app.unregisterReceiver(it) } }
+    val r = object : BroadcastReceiver() {
+        override fun onReceive(c: Context, i: Intent) {
+            runCatching { app.unregisterReceiver(this) }
+            waiting = null
+            then()
+        }
+    }
+    waiting = r
+    ContextCompat.registerReceiver(app, r, IntentFilter(CHOSEN), ContextCompat.RECEIVER_NOT_EXPORTED)
+    return PendingIntent.getBroadcast(app, 7, Intent(CHOSEN).setPackage(app.packageName), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE).intentSender
+}
+
+/**
+ * Saves a copy in the phone's Downloads folder, where the browser finds it. True if it worked. Before Android 10 an app
+ * may not write there without a permission for all files: then the user picks the place ([saveAs]).
+ */
+suspend fun saveToDownloads(context: Context, file: File, mime: String): Boolean = withContext(Dispatchers.IO) {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return@withContext false
+    val resolver = context.contentResolver
+    val about = ContentValues().apply {
+        put(MediaStore.Downloads.DISPLAY_NAME, file.name)
+        put(MediaStore.Downloads.MIME_TYPE, mime)
+        put(MediaStore.Downloads.IS_PENDING, 1)
+    }
+    runCatching {
+        val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, about) ?: return@runCatching false
+        val ok = runCatching { resolver.openOutputStream(uri)!!.use { out -> file.inputStream().use { it.copyTo(out) } } }.isSuccess
+        if (ok) resolver.update(uri, ContentValues().apply { put(MediaStore.Downloads.IS_PENDING, 0) }, null, null) else resolver.delete(uri, null, null)
+        ok
+    }.getOrDefault(false)
+}
+
+/**
+ * Saves files where the user finds them again: in Downloads, or before Android 10 where they say. The answer is the
+ * function that does it; [onSaved] gets where it went, or null if it did not work.
+ */
+@Composable
+fun rememberSaver(mime: String): suspend (File, (String?) -> Unit) -> Unit {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var waiting by remember { mutableStateOf<Pair<File, (String?) -> Unit>?>(null) }
+    val place = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(mime)) { uri ->
+        val (file, onSaved) = waiting ?: return@rememberLauncherForActivityResult
+        waiting = null
+        if (uri != null) scope.launch { onSaved(if (saveAs(context, file, uri)) "Saved: ${file.name}" else null) }
+    }
+    return { file, onSaved ->
+        if (saveToDownloads(context, file, mime)) onSaved("Saved in Downloads: ${file.name}")
+        else { waiting = file to onSaved; place.launch(file.name) }
+    }
+}
+
+/** Copies a file to where the user wants it. */
+suspend fun saveAs(context: Context, file: File, to: Uri): Boolean = withContext(Dispatchers.IO) {
+    runCatching { context.contentResolver.openOutputStream(to)!!.use { out -> file.inputStream().use { it.copyTo(out) } } }.isSuccess
 }
 
 /** Shares logs, without the VIN and the Bluetooth address unless the user wants them in: as copies, the originals stay as they are. */
 fun shareLogs(context: Context, files: List<File>) {
-    if (context.graph.shareVin.on.value) return shareFiles(context, files, "text/csv")
-    val app = context.applicationContext
     context.graph.scope.launch {
-        val dir = File(app.cacheDir, "shared").apply { deleteRecursively(); mkdirs() }
-        val copies = files.map { f ->
-            File(dir, f.name).also { c -> c.bufferedWriter().use { w -> f.useLines { l -> l.forEach { w.write(Scrub.hideInRow(it)); w.write("\n") } } } }
-        }
+        val copies = toGiveAway(context, files)
         withContext(Dispatchers.Main) { shareFiles(context, copies, "text/csv") }
+    }
+}
+
+/** [files] as they may leave the phone: with the VIN and the Bluetooth address only if the user wants that. */
+suspend fun toGiveAway(context: Context, files: List<File>): List<File> = withContext(Dispatchers.IO) {
+    if (context.graph.shareVin.on.value) return@withContext files
+    val dir = File(context.applicationContext.cacheDir, "shared").apply { deleteRecursively(); mkdirs() }
+    files.map { f ->
+        File(dir, f.name).also { c -> c.bufferedWriter().use { w -> f.useLines { l -> l.forEach { w.write(Scrub.hideInRow(it)); w.write("\n") } } } }
     }
 }
 

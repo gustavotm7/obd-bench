@@ -115,16 +115,19 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     private val improvement = ImprovementPackage(g.prefs, g.logDir, File(app.cacheDir, "shared"))
 
-    /** Logs that are not in a package yet, and when the last one was made. */
-    suspend fun newForImprovement(): Pair<Int, Long?> = withContext(Dispatchers.IO) { logger.flush(); improvement.newLogs().size to improvement.lastMs }
+    /** [new]: logs that were not sent yet; [all]: every log of a real car; [lastMs]: when the last package went out. */
+    data class ForImprovement(val new: Int, val all: Int, val lastMs: Long?)
 
-    /** One file with everything new, or with all there is. */
-    suspend fun improvementPackage(all: Boolean): File = withContext(Dispatchers.IO) {
-        logger.log(Source.SYS, name = "improvement_package", value = if (all) "all" else "new")
-        logger.flush()
+    suspend fun forImprovement(): ForImprovement = withContext(Dispatchers.IO) { logger.flush(); ForImprovement(improvement.newLogs().size, improvement.logs().size, improvement.lastMs) }
+
+    /** One file with everything new; if there is nothing new, with everything again. */
+    suspend fun improvementPackage(): ImprovementPackage.Written = withContext(Dispatchers.IO) {
         val info = (session.state.value as? SessionState.Ready)?.info
-        improvement.write(if (all) improvement.logs() else improvement.newLogs(), support.about(profile.id, info) + "Units: ${Units.current}", support.crash)
+        logger.flush()
+        improvement.write(improvement.newLogs().ifEmpty { improvement.logs() }, support.about(profile.id, info) + "Units: ${Units.current}", support.crash)
     }
+
+    fun improvementSent(p: ImprovementPackage.Written) = improvement.sent(p)
     val setup get() = g.setup
     fun saveSetup(s: Setup) = g.saveSetup(s)
 

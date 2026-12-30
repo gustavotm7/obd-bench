@@ -66,13 +66,13 @@ reference.
 | 12 | Drive at 100–120 km/h where legal, at least 20 km | It ends by itself at the first fault, with speed, distance and wheel turns since the clear; or tap Finish: "this looks fixed" only after 20 km above 95 km/h, with left like right and no C1207 |
 | 13 | Look at the result | No line "The recording ended by itself", and little or nothing "not recorded" |
 
-Do it before and after the repair, on the same road. **Logs → Analyse → Compare** puts the two
+Do it before and after the repair, on the same road. **Logs → the session → Analyse drive → Compare** puts the two
 side by side, also when both are in the same log.
 
 ## Then send
 
 - Under each result: **Right** or **Wrong**, and a word on it if it was wrong. After a repair: did it fix it?
-- **Logs → Send for improvement**: one file with everything new, without VIN, Bluetooth address and positions.
+- **Logs → For improvement → Send** or **Download**: one file with everything new, without VIN, Bluetooth address and positions.
 - If the app closed or got stuck: connection chip → **Report a problem**, and the file it makes.
 - Once: **Tools → Adapter check → Share car record**. It is the first real car on file, and from then on every
   build is tested against it.
