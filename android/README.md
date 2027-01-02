@@ -155,6 +155,15 @@ app/src/main/java/io/github/gustavotm7/obd/
 
 ## Changelog
 
+### Fuel trims for engines without a MAF
+
+From the owner's test of 2027-01-02: +1.7 % at idle, +13.2 % at 2,500 rpm, and the app said "under load" and "clean the MAF". The engine was in neutral, and it has no MAF.
+
+- The car's own list of values decides: with a MAF the test names it, without one it names the MAP and intake air temperature sensors and parts that are not original.
+  A car noted as having no catalyst gets that first.
+- "Lean at 2,500 rpm, not at idle" instead of "under load".
+- **Closed loop is checked** (fuel system status). In open loop the long-term trim is an old value, and the test says so instead of judging it.
+
 ### Logs to read
 
 - **Every session on a screen:** by day, with what came out of it (tests, worst first, and the codes as they were read last). A tap opens it as a timeline: connections,

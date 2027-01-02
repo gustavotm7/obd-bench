@@ -62,7 +62,7 @@ object CodeGuide {
         )
         code == "P0171" || code == "P0174" -> listOf(
             Cause("Vacuum leak", "Fuel trims test: high at idle, normal at 2,500 rpm", "Smoke test, then hose or gasket"),
-            Cause("Fuel pressure or MAF", "Fuel trims test: high at both, or only at 2,500 rpm", "Fuel pressure first, then clean the MAF"),
+            Cause("Fuel pressure, or MAF if it has one", "Fuel trims test: high at both, or only at 2,500 rpm", "By its result"),
         )
         code == "P0172" || code == "P0175" -> listOf(
             Cause("Injector leaks", "Fuel pressure must hold after switching off", "Injector"),

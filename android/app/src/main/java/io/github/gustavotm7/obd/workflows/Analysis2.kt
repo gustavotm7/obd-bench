@@ -192,7 +192,7 @@ object PullAnalysis {
                 listOf(Fact("Lambda under boost", f2(leanest), "≤ 0.85", false)),
                 listOf(
                     Cause("Fuel pressure drops under load", "Fuel pressure on a pull, against the spec", "Pump, filter"),
-                    Cause("Boost leak after the MAF", "Pressure test the charge pipes", "Coupler, clamp, intercooler"),
+                    Cause("Boost leak", "Pressure test the charge pipes", "Coupler, clamp, intercooler"),
                     Cause("Injectors restricted", "Balance or flow test", "Clean or replace the injectors"),
                 ), "Repeat the pull: λ ≤ 0.85")
             else Finding(Severity.OK, "Mixture rich under boost (λ ≤ ${f2(leanest)})")
