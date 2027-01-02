@@ -140,8 +140,8 @@ object BatteryAnalysis {
     }
 }
 
-/** Average trims in one condition. */
-data class Trims(val stft: Double, val ltft: Double, val samples: Int) {
+/** Average trims in one condition. [closed]: the share of them with the ECU correcting by the O2 sensor; null if it does not say. */
+data class Trims(val stft: Double, val ltft: Double, val samples: Int, val closed: Double? = null) {
     val total get() = stft + ltft
 }
 
@@ -152,41 +152,62 @@ data class Trims(val stft: Double, val ltft: Double, val samples: Int) {
 object TrimAnalysis {
     private const val LIMIT = 10.0
 
-    fun evaluate(idle: Trims?, cruise: Trims?): List<Finding> {
+    /**
+     * [maf]: the engine measures its air with a MAF; without one it calculates it from the manifold pressure (MAP), and then
+     * other things can be wrong. [noCatalyst]: the owner said so; less back pressure is more air than it was calibrated for.
+     */
+    fun evaluate(idle: Trims?, cruise: Trims?, maf: Boolean = true, noCatalyst: Boolean = false): List<Finding> {
         val out = mutableListOf<Finding>()
-        fun line(name: String, t: Trims) = "$name: STFT ${f1(t.stft)} %, LTFT ${f1(t.ltft)} %, total ${f1(t.total)} %"
+        fun line(name: String, t: Trims) = "$name: STFT ${f1(t.stft)} %, LTFT ${f1(t.ltft)} %, total ${f1(t.total)} %" + (t.closed?.let { ", closed loop ${f0(it * 100)} % of the time" } ?: "")
         idle?.let { out += Finding(Severity.INFO, line("Idle", it)) }
         cruise?.let { out += Finding(Severity.INFO, line("2,500 rpm", it)) }
         if (idle == null || cruise == null) return out.sorted()
         val i = idle.total
         val c = cruise.total
         val facts = listOf(Fact("Idle, total", "%+.1f %%".format(Locale.US, i), "±10 %", abs(i) <= LIMIT), Fact("2,500 rpm, total", "%+.1f %%".format(Locale.US, c), "±10 %", abs(c) <= LIMIT))
-        fun bad(title: String, vararg causes: Cause) = Finding(Severity.BAD, title, facts = facts, causes = causes.toList(), verify = "Clear the codes, repeat: both within ±10 %")
+        // In open loop the long-term trim is only what was learned some other time.
+        val open = listOfNotNull("at idle".takeIf { (idle.closed ?: 1.0) < 0.5 }, "at 2,500 rpm".takeIf { (cruise.closed ?: 1.0) < 0.5 })
+        if (open.isNotEmpty()) {
+            out += Finding(
+                Severity.WARN, "Open loop ${open.joinToString(" and ")}: the trims there are old values",
+                facts = facts, verify = "Repeat this test in closed loop",
+                causes = listOf(
+                    Cause("Engine not warm enough", "Coolant above ${shown(80.0, "°C")}, repeat", "Thermostat, if it does not get there"),
+                    Cause("Front O2 sensor or its heater", "Catalyst / O2 test", "Sensor, or its fuse and wire"),
+                ),
+            )
+            return out.sorted()
+        }
+        fun bad(title: String, vararg causes: Cause?) = Finding(Severity.BAD, title, facts = facts, causes = causes.filterNotNull(), verify = "Clear the codes, repeat: both within ±10 %")
+        val pressure = Cause("Fuel pressure too low", "Fuel pressure at idle, at 2,500 rpm and on a road test, against the spec", "Filter, pump or regulator")
+        val air = if (maf) Cause("MAF reads too low", "Air filter and ducts, clean the MAF, repeat", "MAF sensor")
+            else Cause("MAP or intake air temperature sensor", "Sensors test, engine off and cold", "The sensor that is off")
+        val parts = if (maf) null else Cause(
+            if (noCatalyst) "More air than calibrated for: no catalyst" else "Exhaust or intake is not original",
+            "Steady cruise, Live → Fuel: lambda holds the commanded value", "Original parts",
+        )
         out += when {
             abs(i) <= LIMIT && abs(c) <= LIMIT -> Finding(Severity.OK, "Fuel trims normal", facts = facts)
             i > LIMIT && c < i - 5 -> bad(
                 "Lean at idle, better at 2,500 rpm: unmetered air",
                 Cause("Vacuum leak", "Smoke test: intake gaskets, PCV hose and valve, brake booster hose", "The hose or gasket that leaks"),
-                Cause("Turbo: diverter or blow-off valve, charge pipe", "Pressure test from the turbo inlet", "Valve, coupler or clamp"),
+                if (maf) Cause("Turbo: diverter or blow-off valve, charge pipe", "Pressure test from the turbo inlet", "Valve, coupler or clamp")
+                else Cause("Exhaust leak ahead of the front O2 sensor", "Cold start: listen and feel at manifold and turbo", "Gasket"),
                 Cause("Purge valve stuck open", "Pinch its hose at idle: the trim drops", "Purge valve"),
             )
             i > LIMIT && c > LIMIT -> bad(
-                "Lean at idle and at 2,500 rpm: fuel delivery or MAF",
-                Cause("Fuel pressure too low", "Fuel pressure at idle and under load, against the spec", "Pump, filter or regulator"),
-                Cause("MAF reads too low", "Air filter and ducts, clean the MAF, repeat", "MAF sensor"),
-                Cause("Injectors restricted", "Balance or flow test", "Clean or replace the injectors"),
+                "Lean at idle and at 2,500 rpm: fuel delivery" + if (maf) " or MAF" else "",
+                pressure, air, Cause("Injectors restricted", "Balance or flow test", "Clean or replace the injectors"), parts,
             )
-            c > LIMIT -> bad(
-                "Lean mainly under load: fuel supply",
-                Cause("Fuel pump or filter", "Fuel pressure on a road test: must hold under load", "Pump, filter"),
-                Cause("MAF reads too low at high flow", "Clean the MAF, repeat", "MAF sensor"),
-            )
+            // In neutral there is next to no load: this says nothing about what happens on the road.
+            c > LIMIT -> if (noCatalyst) bad("Lean at 2,500 rpm, not at idle", parts, pressure, air) else bad("Lean at 2,500 rpm, not at idle", pressure, air, parts)
             i < -LIMIT || c < -LIMIT -> bad(
                 "Rich: the ECU is removing fuel",
                 Cause("Injector leaks", "Fuel pressure must hold after switching off; look for a wet plug", "Injector"),
                 Cause("Purge valve stuck open", "Pinch its hose at idle: the trim returns to normal", "Purge valve"),
                 Cause("Fuel pressure too high", "Fuel pressure against the spec", "Regulator, return line"),
-                Cause("MAF or front O2 sensor", "Clean the MAF; Catalyst / O2 test for the sensor", "The sensor that is off"),
+                if (maf) Cause("MAF or front O2 sensor", "Clean the MAF; Catalyst / O2 test for the sensor", "The sensor that is off")
+                else Cause("MAP or front O2 sensor", "Sensors test; Catalyst / O2 test", "The sensor that is off"),
             )
             else -> Finding(Severity.WARN, "Trims slightly outside ±10 %", "Repeat with the engine fully warm.", facts)
         }

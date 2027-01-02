@@ -80,7 +80,7 @@ class WorkflowController(
 
     private fun create(id: WorkflowId): Workflow = when (id) {
         WorkflowId.BATTERY -> BatteryWorkflow(g.obd)
-        WorkflowId.FUEL_TRIMS -> FuelTrimWorkflow(g.obd)
+        WorkflowId.FUEL_TRIMS -> FuelTrimWorkflow(g.obd, { g.noCatalyst(g.obd.cachedVin()) })
         WorkflowId.CATALYST -> CatalystWorkflow(g.obd)
         WorkflowId.MISFIRE -> MisfireWorkflow(g.obd, g.profile.cylinders) { diag.clearNow(setOf(Ecus.ENGINE)) }
         WorkflowId.SENSORS -> SensorSanityWorkflow(g.obd)

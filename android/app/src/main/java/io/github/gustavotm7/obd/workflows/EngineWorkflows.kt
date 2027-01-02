@@ -127,22 +127,27 @@ class BatteryWorkflow(private val obd: ObdService) :
 }
 
 /** Lean / rich: trims at idle and at 2,500 rpm, warm engine. */
-class FuelTrimWorkflow(private val obd: ObdService) : Workflow("Fuel trims", listOf("At idle", "At 2,500 rpm")) {
-    private data class S(val stft: Double?, val ltft: Double?, val rpm: Double, val ect: Double?, val maf: Double?) {
+class FuelTrimWorkflow(private val obd: ObdService, private val noCatalyst: suspend () -> Boolean = { false }) : Workflow("Fuel trims", listOf("At idle", "At 2,500 rpm")) {
+    private data class S(val stft: Double?, val ltft: Double?, val rpm: Double, val ect: Double?, val maf: Double?, val map: Double?, val closed: Boolean?) {
         val total: Double? get() = if (stft != null && ltft != null) stft + ltft else null
     }
 
+    private var known: Set<Int> = emptySet()
+    private var maf = true
+
     private suspend fun sample(): S {
-        val v = obd.readLive(listOf(0x06, 0x07, 0x0C, 0x05, 0x10)).mapValues { it.value.value }
-        return S(v[0x06], v[0x07], v[0x0C] ?: 0.0, v[0x05], v[0x10])
+        val v = obd.readLive(PIDS.filter { it in known }.ifEmpty { PIDS }).mapValues { it.value.value }
+        return S(v[0x06], v[0x07], v[0x0C] ?: 0.0, v[0x05], v[0x10], v[0x0B], v[0x03]?.toInt()?.let { it and CLOSED != 0 })
     }
 
     private fun values(s: S?) = listOf(
-        Readout("Short term", "${f1(s?.stft)} %"), Readout("Long term", "${f1(s?.ltft)} %"), Readout("Coolant", shown(s?.ect, "°C")), Readout("Air flow", "${f1(s?.maf)} g/s"),
+        Readout("Short term", "${f1(s?.stft)} %"), Readout("Long term", "${f1(s?.ltft)} %"), Readout("Coolant", shown(s?.ect, "°C")), if (maf) Readout("Air flow", "${f1(s?.maf)} g/s") else Readout("MAP", shown(s?.map, "kPa")),
     )
 
     override suspend fun run(): List<Finding> {
         awaitWarm(obd, 0)
+        known = obd.supportedPids()
+        maf = known.isEmpty() || 0x10 in known
         val idle = trims(
             collect(30.0, ::sample, { it.rpm in RUNNING_RPM..IDLE_MAX }) { s, p ->
                 val high = s != null && s.rpm > IDLE_MAX
@@ -157,7 +162,7 @@ class FuelTrimWorkflow(private val obd: ObdService) : Workflow("Fuel trims", lis
         )
         result(1, "${f1(cruise?.total)} %")
         keep(mapOf(Measure.TRIM_IDLE to idle?.total, Measure.TRIM_2500 to cruise?.total))
-        val f = TrimAnalysis.evaluate(idle, cruise).toMutableList()
+        val f = TrimAnalysis.evaluate(idle, cruise, maf, noCatalyst()).toMutableList()
         if (cruise == null) f += Finding(Severity.WARN, "Not measured at 2,500 rpm", "Only both values together tell a vacuum leak from a fuel supply fault.")
         return f.sorted()
     }
@@ -165,11 +170,15 @@ class FuelTrimWorkflow(private val obd: ObdService) : Workflow("Fuel trims", lis
     private fun trims(xs: List<S>): Trims? {
         val ok = xs.filter { it.total != null }
         if (ok.size < 3) return null
-        return Trims(ok.map { it.stft!! }.average(), ok.map { it.ltft!! }.average(), ok.size)
+        return Trims(ok.map { it.stft!! }.average(), ok.map { it.ltft!! }.average(), ok.size, ok.mapNotNull { it.closed }.ifEmpty { null }?.let { l -> l.count { it } / l.size.toDouble() })
     }
 
     private companion object {
         const val IDLE_MAX = 1300.0
+
+        /** Fuel system status: correcting by the O2 sensor, also with a fault in the system. */
+        const val CLOSED = 0x02 or 0x10
+        val PIDS = listOf(0x06, 0x07, 0x0C, 0x05, 0x03, 0x10, 0x0B)
     }
 }
 

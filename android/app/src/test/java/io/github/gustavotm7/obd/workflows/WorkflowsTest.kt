@@ -22,8 +22,21 @@ class AnalysisTest {
         assertEquals("Fuel trims normal", top(TrimAnalysis.evaluate(t(4.0), t(2.0))).title)
         assertTrue(top(TrimAnalysis.evaluate(t(18.0), t(4.0))).title.contains("unmetered air"))
         assertTrue(top(TrimAnalysis.evaluate(t(16.0), t(15.0))).title.contains("fuel delivery or MAF"))
-        assertTrue(top(TrimAnalysis.evaluate(t(3.0), t(14.0))).title.contains("under load"))
+        assertEquals("Lean at 2,500 rpm, not at idle", top(TrimAnalysis.evaluate(t(3.0), t(14.0))).title)
         assertTrue(top(TrimAnalysis.evaluate(t(-15.0), t(-12.0))).title.contains("Rich"))
+    }
+
+    /** The real car on 2 January 2027: no MAF, no catalyst, and nothing may send its owner to clean a sensor it does not have. */
+    @Test fun trimsWithoutMaf() {
+        val idle = Trims(-1.4, 3.1, 200, 1.0)
+        val f = top(TrimAnalysis.evaluate(idle, Trims(-0.1, 13.3, 200, 1.0), maf = false, noCatalyst = true))
+        assertEquals("Lean at 2,500 rpm, not at idle", f.title)
+        assertEquals(listOf("More air than calibrated for: no catalyst", "Fuel pressure too low", "MAP or intake air temperature sensor"), f.causes.map { it.name })
+        assertEquals("fuel pressure first where nothing else is known", "Fuel pressure too low", top(TrimAnalysis.evaluate(idle, Trims(-0.1, 13.3, 200), maf = false)).causes.first().name)
+        for (i in listOf(-15.0, 2.0, 15.0)) for (c in listOf(-15.0, 2.0, 15.0)) assertTrue("MAF" !in top(TrimAnalysis.evaluate(Trims(0.0, i, 50), Trims(0.0, c, 50), maf = false)).text())
+        // The ECU does not correct: what stands there was learned at some other time.
+        val open = top(TrimAnalysis.evaluate(idle, Trims(0.0, 13.3, 200, 0.0), maf = false))
+        assertEquals(Severity.WARN to "Open loop at 2,500 rpm: the trims there are old values", open.severity to open.title)
     }
 
     @Test fun misfire() {
